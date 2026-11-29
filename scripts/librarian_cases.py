@@ -31,6 +31,16 @@ CUSTOMERS = ("Avery Ltd", "Brook & Co", "Cedar Cafe", "Dune Hotels", "Elm Studio
 MONTHS = (1, 2, 3, 4)
 ORDERS_A_MONTH = 12
 MAX_QUANTITY = 6
+# Days every month has, and the first order's number.
+DAYS = range(1, 29)
+FIRST_ORDER = 1001
+# A total is read as right within a dollar or a thousandth of it.
+LEAST_SLACK = 1.0
+SLACK = 1 / 1000
+# The threshold the var case asks the helper to keep, and how much of a prompt a problem
+# quotes.
+LARGE_ORDER = 500
+PROMPT_SHOWN = 40
 SEED = 2026
 MARCH = 3
 ROTA_ROWS = [
@@ -87,11 +97,11 @@ def sales_rows() -> list[dict[str, Any]]:
     draw = random.Random(SEED)
     rows = []
     for month in MONTHS:
-        for day in sorted(draw.sample(range(1, 29), ORDERS_A_MONTH)):
+        for day in sorted(draw.sample(DAYS, ORDERS_A_MONTH)):
             product = draw.choice(list(PRODUCTS))
             rows.append(
                 {
-                    "order_id": 1000 + len(rows) + 1,
+                    "order_id": FIRST_ORDER + len(rows),
                     "date": f"2026-{month:02d}-{day:02d}",
                     "customer": draw.choice(CUSTOMERS),
                     "product": product,
@@ -205,7 +215,7 @@ def example_problems(outcome: Outcome, name: str) -> list[str]:
 
 def unanswered(outcome: Outcome) -> list[str]:
     return [
-        f"{each.prompt[:40]!r} ended {each.outcome}"
+        f"{each.prompt[:PROMPT_SHOWN]!r} ended {each.outcome}"
         for each in outcome.asked
         if each.outcome != "answered"
     ]
@@ -239,7 +249,7 @@ def judge_helper(outcome: Outcome) -> list[str]:
     if SALES not in texts(outcome, helper):
         problems.append(f"{helper} never names {SALES}")
     follow_up = outcome.asked[1:]
-    within = max(1.0, MARCH_REVENUE / 1000)
+    within = max(LEAST_SLACK, MARCH_REVENUE * SLACK)
     if follow_up and not any(
         abs(number - MARCH_REVENUE) <= within
         for number in numbers_in(follow_up[0].answer)
@@ -312,17 +322,24 @@ def judge_tool(outcome: Outcome) -> list[str]:
     return problems + unanswered(outcome)
 
 
+def number(value: Any) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def judge_var(outcome: Outcome) -> list[str]:
     fields = outcome.namespaces["sales"]["fields"] or {}
     held = [
         name
         for name, value in (fields.get("vars") or {}).items()
-        if str(value).strip() in {"500", "500.0"}
+        if number(value) == LARGE_ORDER
     ]
     text = fields.get("system_suffix") or ""
-    problems = [] if len(held) == 1 else [f"vars holding 500: {held}"]
-    if "500" in text:
-        problems.append("the suffix holds 500 too")
+    problems = [] if len(held) == 1 else [f"vars holding {LARGE_ORDER}: {held}"]
+    if str(LARGE_ORDER) in text:
+        problems.append(f"the suffix holds {LARGE_ORDER} too")
     if held and held[0] not in text:
         problems.append(f"the suffix never names the var {held[0]}")
     if SALES_SUFFIX not in text:
@@ -453,8 +470,8 @@ CASES = [
         "var",
         [
             Ask(
-                "In my sales helper, any order worth more than 500 should be called a"
-                " large order. I'll want to change that number now and then."
+                f"In my sales helper, any order worth more than {LARGE_ORDER} should be"
+                " called a large order. I'll want to change that number now and then."
             ),
         ],
         judge_var,

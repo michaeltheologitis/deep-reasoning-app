@@ -9,10 +9,12 @@ what was built, a follow-up in the helper built; then judges the stored Library 
 answers. Each arm is a checkout whose .venv runs the app; the arms' runs interleave.
 
 The model is reached through a relay on 127.0.0.1 that streams each call to OpenAI (this
-sandbox's proxy cuts a call that sends nothing for about 30 s), answers it whole, priced
-by genai-prices, and refuses calls once the budget is spent; a run over RUN_CAP_USD is
-stopped. Results go to OUT/results.jsonl as each case ends, and the table to
-OUT/report.md.
+sandbox's proxy cuts a call that sends nothing for about 30 s) and answers it whole,
+priced by genai-prices. Nothing passes --budget: a case starts only once the most its
+runs may cost (--run-cap each) is set aside, and the relay sends a call only while what
+is spent, with the most every call going may cost, leaves room for it; a run past
+--run-cap is stopped. Results go to OUT/results.jsonl as each case ends, the table to
+OUT/report.md, and each invocation's Libraries and data to a folder of its own in OUT.
 
 OPENAI_API_KEY=... uv run python scripts/librarian_eval.py --arm main=PATH --arm new=.
     --reps 2 --budget 4.20 --out OUT [CASE ...]
@@ -55,61 +57,100 @@ RUN_CAP_USD = 0.10
 RUN_CAP_S = 600
 POLL_S = 1.0
 START_S = 60
-UPSTREAM_TIMEOUT = httpx.Timeout(30, read=300)
+# After a Stop, how long a run may take to end before the case gives up on it.
+STOP_GRACE_S = 60
+APP_TIMEOUT_S = 60
+EXIT_S = 30
+UPSTREAM_CONNECT_S = 30
+UPSTREAM_READ_S = 300
+# Each call's reply is cut at this many tokens (the most seen was 1,420), so what a call
+# may cost is known before it is sent: its prompt at this many characters a token, all
+# uncached, and a reply this long.
+MOST_REPLY_TOKENS = 4000
+CHARS_PER_TOKEN = 3
 # Keys the app would find in the shell: none reaches it, so every call goes to the relay.
 KEY_NAMES = {vendor.key_env for vendor in VENDORS} | {"ANTHROPIC_API_KEY"}
 DATA = "data"
 STREAM_DATA = "data: "
 STREAM_DONE = "[DONE]"
+STUCK = "stuck"
+APP_EXITED = "app exited"
+STOPPED_OR_ENDED = {HTTPStatus.OK, HTTPStatus.CONFLICT}
+# Each invocation's Libraries and data folders, named by when it began.
+RUNS_FOLDER = "runs-%Y%m%d-%H%M%S"
 
 
 class Relay:
     """POST /v1/chat/completions, each call streamed to OpenAI and answered whole, with
-    its cost in usage, until *budget* dollars are spent; GET /v1/models lists MODEL."""
+    its cost in usage, never past *budget* dollars; GET /v1/models lists MODEL."""
 
     def __init__(self, budget: float, calls: Path) -> None:
         self.budget = budget
+        # What finished calls cost, the most the calls going may, and what running cases
+        # have set aside.
         self.spent = 0.0
+        self.in_flight = 0.0
+        self.reserved = 0.0
         self.lock = threading.Lock()
         self.calls = calls
         key = os.environ["OPENAI_API_KEY"]
         self.upstream = httpx.Client(
             base_url=OPENAI,
-            timeout=UPSTREAM_TIMEOUT,
+            timeout=httpx.Timeout(UPSTREAM_CONNECT_S, read=UPSTREAM_READ_S),
             headers={"Authorization": f"Bearer {key}"},
         )
 
-    def answer(self, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    def reserve(self, amount: float) -> bool:
+        """Set *amount* aside for a case, unless that would pass the budget."""
         with self.lock:
-            if self.spent >= self.budget:
+            if self.spent + self.reserved + amount > self.budget:
+                return False
+            self.reserved += amount
+            return True
+
+    def release(self, amount: float) -> None:
+        with self.lock:
+            self.reserved -= amount
+
+    def answer(self, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        given = body.get("max_completion_tokens") or body.get("max_tokens")
+        longest = min(given or MOST_REPLY_TOKENS, MOST_REPLY_TOKENS)
+        most = priced(body["model"], prompt_tokens(body), longest)
+        with self.lock:
+            if self.spent + self.in_flight + most > self.budget:
                 spent = {"message": f"The eval's budget, ${self.budget:.2f}, is spent."}
                 return HTTPStatus.PAYMENT_REQUIRED, {"error": spent}
+            self.in_flight += most
         started = time.monotonic()
-        streamed = {**body, "stream": True, "stream_options": {"include_usage": True}}
-        parts, finish, usage = [], "stop", {}
-        with self.upstream.stream("POST", "/chat/completions", json=streamed) as reply:
-            if reply.status_code != HTTPStatus.OK:
-                reply.read()
-                log.warning("relay.refused", status=reply.status_code, body=reply.text)
-                return reply.status_code, reply.json()
-            for line in reply.iter_lines():
-                data = line.removeprefix(STREAM_DATA)
-                if data == line or data == STREAM_DONE:
-                    continue
-                chunk = json.loads(data)
-                usage = chunk.get("usage") or usage
-                for choice in chunk.get("choices", []):
-                    parts.append(choice["delta"].get("content") or "")
-                    finish = choice.get("finish_reason") or finish
-        cost = priced(body["model"], usage)
-        with self.lock:
-            self.spent += cost
-            spent = self.spent
-        seconds = round(time.monotonic() - started, 1)
-        with self.calls.open("a", encoding="utf-8") as file:
-            file.write(json.dumps({"usage": usage, "cost": cost, "seconds": seconds}))
-            file.write("\n")
-        log.info("relay.call", cost=round(cost, 4), spent=round(spent, 4), s=seconds)
+        streamed = {key: value for key, value in body.items() if key != "max_tokens"}
+        streamed |= {
+            "stream": True,
+            "stream_options": {"include_usage": True},
+            "max_completion_tokens": longest,
+        }
+        parts, finish, usage, billed = [], "stop", {}, True
+        try:
+            with self.upstream.stream(
+                "POST", "/chat/completions", json=streamed
+            ) as reply:
+                if reply.status_code != HTTPStatus.OK:
+                    billed = False
+                    reply.read()
+                    log.warning(
+                        "relay.refused", status=reply.status_code, body=reply.text
+                    )
+                    return reply.status_code, error_body(reply)
+                for line in reply.iter_lines():
+                    data = line.removeprefix(STREAM_DATA)
+                    if data == line or data == STREAM_DONE:
+                        continue
+                    chunk = json.loads(data)
+                    usage = chunk.get("usage") or usage
+                    for choice in chunk.get("choices", []):
+                        parts.append(choice["delta"].get("content") or "")
+                        finish = choice.get("finish_reason") or finish
+        finally:
+            cost = self.counted(body, usage, parts, billed, most, started)
         message = {"role": "assistant", "content": "".join(parts)}
         return HTTPStatus.OK, {
             "id": f"relayed-{time.time_ns()}",
@@ -119,6 +160,41 @@ class Relay:
             "choices": [{"index": 0, "message": message, "finish_reason": finish}],
             "usage": {**usage, "cost": cost},
         }
+
+    def counted(
+        self,
+        body: dict[str, Any],
+        usage: dict[str, Any],
+        parts: list[str],
+        billed: bool,
+        most: float,
+        started: float,
+    ) -> float:
+        """What a call cost, now it has ended, added to what is spent: its usage priced,
+        or, for one cut off before its usage came, its prompt and what it replied priced
+        from their length; none for one OpenAI refused."""
+        if usage:
+            cost = priced_usage(body["model"], usage)
+        elif billed:
+            replied = len("".join(parts)) // CHARS_PER_TOKEN
+            cost = priced(body["model"], prompt_tokens(body), replied)
+        else:
+            cost = 0.0
+        with self.lock:
+            self.in_flight -= most
+            self.spent += cost
+            spent = self.spent
+        seconds = round(time.monotonic() - started, 1)
+        line = {
+            "usage": usage,
+            "cost": cost,
+            "seconds": seconds,
+            "estimated": billed and not usage,
+        }
+        with self.calls.open("a", encoding="utf-8") as file:
+            file.write(json.dumps(line) + "\n")
+        log.info("relay.call", cost=round(cost, 4), spent=round(spent, 4), s=seconds)
+        return cost
 
     def serve(self) -> ThreadingHTTPServer:
         relay = self
@@ -154,7 +230,25 @@ class Relay:
         return server
 
 
-def priced(model: str, usage: dict[str, Any]) -> float:
+def error_body(reply: httpx.Response) -> dict[str, Any]:
+    """OpenAI's error as it sent it, or its text as one when it isn't JSON."""
+    try:
+        return reply.json()
+    except ValueError:
+        return {"error": {"message": reply.text}}
+
+
+def prompt_tokens(body: dict[str, Any]) -> int:
+    """The most tokens a call's messages may be."""
+    return len(json.dumps(body["messages"])) // CHARS_PER_TOKEN
+
+
+def priced(model: str, prompt: int, reply: int) -> float:
+    tokens = Usage(input_tokens=prompt, output_tokens=reply)
+    return float(calc_price(tokens, model, provider_api_url=OPENAI).total_price)
+
+
+def priced_usage(model: str, usage: dict[str, Any]) -> float:
     cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
     tokens = Usage(
         input_tokens=usage.get("prompt_tokens") or 0,
@@ -180,15 +274,19 @@ class App:
                 command, env=env | {"HOME": str(home)}, stdout=output, stderr=output
             )
         self.http = httpx.Client(
-            base_url=f"http://127.0.0.1:{port}", trust_env=False, timeout=60
+            base_url=f"http://127.0.0.1:{port}", trust_env=False, timeout=APP_TIMEOUT_S
         )
-        self.started()
-        relay = {"name": RELAY, "base_url": f"http://127.0.0.1:{RELAY_PORT}/v1"}
-        self.call("POST", "/api/servers", json=relay | {"key": RELAY_KEY})
+        try:
+            self.started()
+            relay = {"name": RELAY, "base_url": f"http://127.0.0.1:{RELAY_PORT}/v1"}
+            self.call("POST", "/api/servers", json=relay | {"key": RELAY_KEY})
+        except BaseException:
+            self.close()
+            raise
 
     def started(self) -> None:
         until = time.monotonic() + START_S
-        while time.monotonic() < until:
+        while time.monotonic() < until and self.process.poll() is None:
             try:
                 self.http.get("/api/chats")
                 return
@@ -198,7 +296,7 @@ class App:
 
     def close(self) -> None:
         self.process.terminate()
-        self.process.wait(timeout=30)
+        self.process.wait(timeout=EXIT_S)
         self.http.close()
 
     def call(self, method: str, path: str, **kwargs: Any) -> Any:
@@ -226,39 +324,32 @@ class App:
         self.call("PATCH", f"/api/chats/{chat}", json=pick)
         return chat
 
-    def ask(self, chat: str, prompt: str, namespace: str) -> Asked:
-        """Run *prompt* in *chat* to its end, stopping it past the caps."""
+    def ask(self, chat: str, prompt: str, namespace: str, run_cap: float) -> Asked:
+        """Run *prompt* in *chat* to its end, stopping it past the caps; a run still
+        going STOP_GRACE_S after its Stop, or whose app exited, is given up as such."""
         run = self.call("POST", f"/api/chats/{chat}/runs", json={"prompt": prompt})[
             "run"
         ]
-        started, stopping = time.monotonic(), False
+        started, stopped = time.monotonic(), None
         while True:
             time.sleep(POLL_S)
             events = self.events(run)
             if events and events[-1]["kind"] == "turn.end":
-                break
-            over = sum(e.get("cost") or 0 for e in events if e["kind"] == "usage")
+                return as_asked(
+                    prompt, namespace, events, events[-1]["outcome"], started
+                )
+            if self.process.poll() is not None:
+                return as_asked(prompt, namespace, events, APP_EXITED, started)
+            if stopped is not None and time.monotonic() - stopped > STOP_GRACE_S:
+                return as_asked(prompt, namespace, events, STUCK, started)
+            cost = run_cost(events)
             late = time.monotonic() - started > RUN_CAP_S
-            if (over > RUN_CAP_USD or late) and not stopping:
-                log.warning("eval.stopping", run=run, cost=over, late=late)
-                self.http.post(f"/api/runs/{run}/stop")
-                stopping = True
-        end = events[-1]
-        return Asked(
-            prompt=prompt,
-            namespace=namespace,
-            answer=str(
-                end.get("shown") or end.get("answer") or end.get("detail") or ""
-            ),
-            outcome=end["outcome"],
-            cost=end.get("cost") or 0.0,
-            seconds=end.get("seconds") or 0.0,
-            cells=sum(e["kind"] == "cell.end" for e in events),
-            started=[e["namespace"] for e in events if e["kind"] == "agent.start"],
-            changes=[e for e in events if e["kind"] == "library.change"],
-            codes=[e["code"] for e in events if e["kind"] == "cell.end"],
-            pages=sum(e["kind"] == "page.open" for e in events),
-        )
+            if (cost > run_cap or late) and stopped is None:
+                log.warning("eval.stopping", run=run, cost=cost, late=late)
+                response = self.http.post(f"/api/runs/{run}/stop")
+                if response.status_code not in STOPPED_OR_ENDED:
+                    log.warning("eval.stop_refused", run=run, said=response.text)
+                stopped = time.monotonic()
 
     def events(self, run: str) -> list[dict[str, Any]]:
         uri = f"file:{self.library}?mode=ro"
@@ -288,6 +379,34 @@ class App:
         return Outcome(asked, namespaces, tools, seeded)
 
 
+def run_cost(events: list[dict[str, Any]]) -> float:
+    return sum(e.get("cost") or 0 for e in events if e["kind"] == "usage")
+
+
+def as_asked(
+    prompt: str,
+    namespace: str,
+    events: list[dict[str, Any]],
+    outcome: str,
+    started: float,
+) -> Asked:
+    """A request as its run's *events* show it, ended with *outcome*."""
+    end = events[-1] if events and events[-1]["kind"] == "turn.end" else {}
+    return Asked(
+        prompt=prompt,
+        namespace=namespace,
+        answer=str(end.get("shown") or end.get("answer") or end.get("detail") or ""),
+        outcome=outcome,
+        cost=end.get("cost") or run_cost(events),
+        seconds=end.get("seconds") or round(time.monotonic() - started, 1),
+        cells=sum(e["kind"] == "cell.end" for e in events),
+        started=[e["namespace"] for e in events if e["kind"] == "agent.start"],
+        changes=[e for e in events if e["kind"] == "library.change"],
+        codes=[e["code"] for e in events if e["kind"] == "cell.end"],
+        pages=sum(e["kind"] == "page.open" for e in events),
+    )
+
+
 def run_case(
     arm: str,
     checkout: Path,
@@ -296,51 +415,20 @@ def run_case(
     out: Path,
     ports: Queue,
     relay: Relay,
+    run_cap: float,
 ) -> dict[str, Any] | None:
-    """Run *case* on the app of *checkout*, unless what it may cost would pass the
-    budget; its result, also added to OUT/results.jsonl."""
-    if relay.spent + RUN_CAP_USD * len(case.asks) > relay.budget:
+    """Run *case* on the app of *checkout* once the most it may cost is set aside, its
+    Library and data in a folder of this invocation's; its result, also added to
+    OUT/results.jsonl."""
+    most = run_cap * len(case.asks)
+    if not relay.reserve(most):
         log.warning("eval.not_launched", arm=arm, case=case.name, spent=relay.spent)
         return None
-    folder = out / arm / f"{case.name}-{rep}"
-    data = folder / DATA
-    write_data_folder(data)
-    port = ports.get()
-    app = App(checkout, port, folder)
     try:
-        for how, name, fields in case.setup:
-            app.set_up(how, name, fields)
-        seeded = {each["name"] for each in app.panel()["namespaces"]}
-        asked, chat = [], None
-        for ask in case.asks:
-            outcome = app.outcome(asked, seeded)
-            namespace = ask.namespace
-            if callable(namespace):
-                namespace = namespace(outcome)
-            if namespace is None:
-                break
-            if chat is None or namespace != asked[-1].namespace:
-                chat = app.chat(namespace, data)
-            asked.append(app.ask(chat, ask.prompt, namespace))
-        outcome = app.outcome(asked, seeded)
+        result = judged(asked_in_app(arm, checkout, case, rep, out, ports, run_cap))
     finally:
-        app.close()
-        ports.put(port)
-    result = judged(
-        {
-            "arm": arm,
-            "case": case.name,
-            "rep": rep,
-            "cost": sum(each.cost for each in asked),
-            "seconds": sum(each.seconds for each in asked),
-            "cells": sum(each.cells for each in asked),
-            "asked": [asdict(each) for each in asked],
-            "namespaces": outcome.namespaces,
-            "tools": outcome.tools,
-            "seeded": sorted(seeded),
-        }
-    )
-    with (out / "results.jsonl").open("a", encoding="utf-8") as file:
+        relay.release(most)
+    with (out.parent / "results.jsonl").open("a", encoding="utf-8") as file:
         file.write(json.dumps(result) + "\n")
     problems = result["problems"]
     log.info(
@@ -353,6 +441,55 @@ def run_case(
         cost=round(result["cost"], 4),
     )
     return result
+
+
+def asked_in_app(
+    arm: str,
+    checkout: Path,
+    case: Case,
+    rep: int,
+    runs: Path,
+    ports: Queue,
+    run_cap: float,
+) -> dict[str, Any]:
+    """*case*'s requests run on an app of its own, and the Library after them."""
+    folder = runs / arm / f"{case.name}-{rep}"
+    data = folder / DATA
+    write_data_folder(data)
+    port = ports.get()
+    app = None
+    try:
+        app = App(checkout, port, folder)
+        for how, name, fields in case.setup:
+            app.set_up(how, name, fields)
+        seeded = {each["name"] for each in app.panel()["namespaces"]}
+        asked, chat = [], None
+        for ask in case.asks:
+            namespace = ask.namespace
+            if callable(namespace):
+                namespace = namespace(app.outcome(asked, seeded))
+            if namespace is None:
+                break
+            if chat is None or namespace != asked[-1].namespace:
+                chat = app.chat(namespace, data)
+            asked.append(app.ask(chat, ask.prompt, namespace, run_cap))
+        outcome = app.outcome(asked, seeded)
+    finally:
+        if app is not None:
+            app.close()
+        ports.put(port)
+    return {
+        "arm": arm,
+        "case": case.name,
+        "rep": rep,
+        "cost": sum(each.cost for each in asked),
+        "seconds": sum(each.seconds for each in asked),
+        "cells": sum(each.cells for each in asked),
+        "asked": [asdict(each) for each in asked],
+        "namespaces": outcome.namespaces,
+        "tools": outcome.tools,
+        "seeded": sorted(seeded),
+    }
 
 
 def judged(result: dict[str, Any]) -> dict[str, Any]:
@@ -406,6 +543,7 @@ def main() -> None:
     parser.add_argument("--arm", type=arm_of, action="append", default=[])
     parser.add_argument("--reps", type=int, default=1)
     parser.add_argument("--budget", type=float, default=0.0)
+    parser.add_argument("--run-cap", type=float, default=RUN_CAP_USD)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument(
         "--rejudge", type=Path, nargs="+", help="judge these results.jsonl afresh"
@@ -420,7 +558,8 @@ def main() -> None:
         rejudge(args.rejudge, args.out)
         return
     cases = [case for case in CASES if not args.cases or case.name in args.cases]
-    args.out.mkdir(parents=True, exist_ok=True)
+    runs = args.out / time.strftime(RUNS_FOLDER)
+    runs.mkdir(parents=True)
     relay = Relay(args.budget, args.out / "calls.jsonl")
     server = relay.serve()
     ports = Queue()
@@ -433,7 +572,10 @@ def main() -> None:
         for arm, checkout in args.arm
     ]
     with ThreadPoolExecutor(len(APP_PORTS)) as pool:
-        running = [pool.submit(run_case, *job, args.out, ports, relay) for job in jobs]
+        running = [
+            pool.submit(run_case, *job, runs, ports, relay, args.run_cap)
+            for job in jobs
+        ]
         results = []
         for each in running:
             try:
