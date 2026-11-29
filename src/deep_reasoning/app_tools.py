@@ -1942,10 +1942,11 @@ def made_at(made: float) -> str:
 
 
 def made_by(change: Event, chat: str) -> str:
-    """Who made a recorded *change*, in words: the panel, an import, this chat
-    (*chat*) or another, by its title."""
+    """Who made a recorded *change*, in words: the panel (its Update built-ins by its
+    label), an import, this chat (*chat*) or another, by its title."""
     if change["by"] == "panel":
-        return "the Library panel"
+        label = change["label"]
+        return "the Library panel" if label is None else f"the Library panel's {label}"
     if change["by"] == "import":
         return f"an import of {change['label']}"
     if change["chat"] == chat:

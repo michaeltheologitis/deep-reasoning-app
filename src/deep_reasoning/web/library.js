@@ -10,6 +10,7 @@ const ADD_URL = "api/decompositions";
 const NAMESPACES_URL = "api/namespaces";
 const TOOLS_URL = "api/tools";
 const RUN_SETTINGS_URL = "api/run-settings";
+const BUILT_INS_URL = "api/built-ins";
 // the server's answer to a save or delete opened on what has changed since
 const CONFLICT = 409;
 // the server's refusal of what was sent, as against a failure the same text may pass when sent again
@@ -103,6 +104,8 @@ let tab = TABS[0];
 let deleting = null;
 // the confirmation showing, which whatever is done next in the panel clears
 let confirmed = null;
+// what Update built-ins would do, as the server listed it, and its refusal once there is one, while the list shows
+let builtIns = null;
 // each read and change of the Library, numbered as sent: an answer is used only while none sent later has been
 let sent = 0;
 let applied = 0;
@@ -844,6 +847,85 @@ function decompositionsField(name) {
   return { label: "Decompositions", items };
 }
 
+// Update built-ins: the app's own namespaces' fields and worked examples, as a Library an older version made holds them, are
+// brought up to this version where they are still as a version wrote them; the server lists what it would change and keep, then
+// does just that, or answers 409 once it would do anything else, so the list is read again.
+const builtInsSaid = element("p", { class: "lib-confirm", role: "status" });
+const changing = (each) => each.action !== "keep";
+
+async function previewBuiltIns(refusal = null) {
+  clearSaid();
+  try {
+    const { changes } = await request("GET", BUILT_INS_URL);
+    builtIns = changes.length ? { changes, refusal } : null;
+  } catch (error) {
+    builtIns = { changes: [], refusal: error.message };
+  }
+  render();
+  if (!builtIns) say(builtInsSaid, "The built-ins are up to date.");
+  else reveal(builtIns.changes.some(changing) ? "built-ins-update" : "built-ins-close");
+}
+
+// Closing the panel while it saves drops the list: a refusal brings it back, with why, so the panel shows it once opened again.
+async function applyBuiltIns(button) {
+  button.disabled = true;
+  const { changes } = builtIns;
+  const count = changes.filter(changing).length;
+  try {
+    await changeLibrary("POST", BUILT_INS_URL, { seen: changes });
+  } catch (error) {
+    if (error.status === CONFLICT) {
+      await load();
+      return previewBuiltIns(error.message);
+    }
+    builtIns = { changes, refusal: error.message };
+    render();
+    reveal("built-ins-update");
+    return;
+  }
+  if (!builtIns) return;
+  closeBuiltIns();
+  say(builtInsSaid, `Updated ${count} built-in${count === 1 ? "" : "s"}; the Changes tab lists each, to undo.`);
+}
+
+function closeBuiltIns() {
+  builtIns = null;
+  render();
+  reveal("built-ins");
+}
+
+function builtInsList() {
+  const { changes, refusal } = builtIns;
+  const count = changes.filter(changing).length;
+  const question = count
+    ? `Bring ${count} of the app's own parts up to this version? Agents get them from the next message.`
+    : changes.length
+      ? "The built-ins are up to date."
+      : "Could not read the built-ins.";
+  return element(
+    "div",
+    { id: "lib-built-ins", class: "children lib-open lib-update", role: "group", "aria-labelledby": "lib-built-ins-question" },
+    element("p", { id: "lib-built-ins-question", class: "lib-note" }, question),
+    changes.length > 0 && element("ul", { class: "lib-update-list" }, changes.map((each) => element("li", { class: changing(each) ? "" : "lib-detail" }, each.said))),
+    refusal && element("div", { class: "lib-problems", role: "alert" }, refusal),
+    element(
+      "div",
+      { class: "lib-actions" },
+      count > 0 && element("button", { type: "button", class: "lib-action lib-primary", "data-key": "built-ins-update", onclick: (e) => applyBuiltIns(e.currentTarget) }, "Update"),
+      element("button", { type: "button", class: "lib-action", "data-key": "built-ins-close", onclick: closeBuiltIns }, count ? "Keep as is" : "Close"),
+    ),
+  );
+}
+
+function builtInsSection() {
+  const toggle = element(
+    "button",
+    { type: "button", class: "lib-action", "aria-expanded": String(Boolean(builtIns)), "aria-controls": "lib-built-ins", "data-key": "built-ins", onclick: () => (builtIns ? closeBuiltIns() : previewBuiltIns()) },
+    "Update built-ins",
+  );
+  return element("section", { class: "lib-add" }, toggle, builtIns && builtInsList(), builtInsSaid);
+}
+
 function renderNamespaces() {
   const tree = library.namespaces.map((namespace) => {
     const star = namespace.name === library.default_namespace && element("span", { class: "lib-star" }, "★ new chats start here");
@@ -855,7 +937,7 @@ function renderNamespaces() {
     return element("div", { style: `--depth: ${namespace.depth}` }, disclosure(namespaceKey(namespace.name), head, content));
   });
   const run = disclosure("run-settings", element("span", { class: "lib-name" }, "Run settings"), runSettings);
-  return [addSection(namespaceForm), element("div", { class: "lib-rows lib-tree" }, run, tree)];
+  return [addSection(namespaceForm), builtInsSection(), element("div", { class: "lib-rows lib-tree" }, run, tree)];
 }
 
 // The engine reads only the settings it knows, so one it doesn't, as an import may bring, can be deleted; the rest stay as they are.
@@ -919,9 +1001,9 @@ function renderData() {
   return [group("Preloaded variables", rows)];
 }
 
-// Who made a change, as the record says: the panel, an import of its file, or a chat by its title.
+// Who made a change, as the record says: the panel (its Update built-ins by its label), an import of its file, or a chat by its title.
 function madeBy({ by, label }) {
-  if (by === "panel") return "in the panel";
+  if (by === "panel") return label == null ? "in the panel" : `by the panel's ${label}`;
   if (by === "import") return `by an import of ${label}`;
   return label == null ? "in a chat since deleted" : `in the chat "${label}"`;
 }
@@ -1001,6 +1083,7 @@ function arrowTabs(e) {
 // Opened, it reads the Library again, as an import or another tab may have changed it.
 function setOpen(open) {
   deleting = null;
+  if (!open) builtIns = null;
   clearSaid();
   showPanel(panel, toggleButton, open);
   if (!open) return;

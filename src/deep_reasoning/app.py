@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, StringConstraints
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from deep_reasoning.built_ins import built_ins_plan, plan_shown, update_built_ins
 from deep_reasoning.chats import (
     CHAT_ID,
     choose,
@@ -347,6 +348,19 @@ def create_app(library, home):
     def remove_setting(key: str):
         with closing(open_library(library)) as connection:
             delete_setting(connection, key)
+            return library_panel(connection)
+
+    # What Update built-ins would change, which the panel shows, then sends back (seen)
+    # to have it done, refused with 409 if it would now do anything else.
+    @app.get("/api/built-ins")
+    def preview_built_ins():
+        with closing(open_library(library)) as connection, reading(connection):
+            return {"changes": plan_shown(built_ins_plan(connection))}
+
+    @app.post("/api/built-ins")
+    def apply_built_ins(seen: Annotated[list[dict[str, str]], Body(embed=True)]):
+        with closing(open_library(library)) as connection:
+            update_built_ins(connection, seen)
             return library_panel(connection)
 
     def known_provider(name: str):

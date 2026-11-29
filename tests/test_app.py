@@ -17,7 +17,7 @@ from urllib.parse import urljoin
 import httpx
 import pytest
 import yaml
-from conftest import CONFIGS
+from conftest import CONFIGS, EARLY, made_by
 from deep_reasoner.v2.agent import DEFAULT_EXAMPLE_FENCE
 from fake_model import (
     ASKED,
@@ -483,6 +483,26 @@ def test_the_panels_adds_and_deletes_are_listed_newest_first_as_the_panels(clien
         ("namespace", "trips", "panel", "spawn: []\n", None),
         ("namespace", "trips", "panel", None, "spawn: []\n"),
     ]
+
+
+def test_update_built_ins_shows_what_it_changes_then_changes_it(library, home):
+    client = TestClient(create_app(made_by(library, EARLY), home), base_url=LOCAL)
+    seen = client.get("/api/built-ins").json()["changes"]
+    assert {"what": "field", "namespace": "librarian", "name": "spawn"} | {
+        "action": "add",
+        "said": "Add librarian's spawn",
+    } in seen
+    assert client.get("/api/built-ins").json()["changes"] == seen
+    updated = client.post("/api/built-ins", json={"seen": seen})
+    assert updated.status_code == 200
+    librarian = by_name(updated.json()["namespaces"])["librarian"]
+    assert "spawn: [historian]" not in librarian["yaml"]
+    assert "spawn:\n- historian\n" in librarian["yaml"]
+    assert updated.json()["changes"][0]["by"] == "panel"
+    assert client.get("/api/built-ins").json() == {"changes": []}
+    again = client.post("/api/built-ins", json={"seen": seen})
+    assert again.status_code == 409
+    assert "nothing was updated" in again.json()["detail"]
 
 
 def test_deleting_a_namespace_says_how_many_chats_are_on_it(client):
