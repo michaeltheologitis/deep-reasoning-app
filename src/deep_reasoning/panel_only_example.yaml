@@ -3,24 +3,56 @@ messages:
   - {role: user, content: "Delete my poetry helper. And from now on every chat should use metric units."}
   - role: assistant
     content: |
-      <think>Only the user deletes a helper, or changes root, which every chat builds on, in the Library panel: the tool can't. See whether another helper hands work to poetry, as that would go with it.</think>
+      <think>Only the user deletes a helper, or changes root, which every chat builds on, in the Library panel: the tool can't. What names poetry goes with it: find it in every other helper's own fields (a spawn list naming it, instructions) and worked examples, but mine, which only teach. An unset spawn list may hand work to any namespace, so it needs no change.</think>
       <repl>
-      print({each["name"]: each["sets"].get("spawn") for each in library.show()})
+      for each in library.show():
+          if each["name"] not in ("poetry", "librarian"):
+              whole = library.show(each["name"], whole=True)
+              found = ["its fields"] if "poetry" in whole["yaml"] else []
+              found += [d["name"] for d in whole["decompositions"] if "poetry" in d.get("yaml", "")]
+              print(each["name"], "| names poetry in:", found)
       </repl>
   - role: user
     content: |
       <observation>
-      {'root': None, 'historian': [], 'librarian': ['historian'], 'poetry': None}
+      root | names poetry in: []
+      historian | names poetry in: []
+      stories | names poetry in: ['its fields']
       </observation>
   - role: assistant
     content: |
-      <think>No other helper hands work to poetry. Say how to delete it and to add the rule to root, and offer to add the rule to their own helpers instead.</think>
+      <think>Only stories names poetry: read its own fields, then take that sentence out, keeping the rest.</think>
+      <repl>
+      import yaml
+      own = yaml.safe_load(library.show("stories")["yaml"]) or {}
+      print(own)
+      </repl>
+  - role: user
+    content: |
+      <observation>
+      {'system_suffix': 'Write short stories. Hand any poem to poetry.'}
+      </observation>
+  - role: assistant
+    content: |
+      <think>Write it back without that sentence.</think>
+      <repl>
+      print(library.change_namespace("stories", {"system_suffix": own.get("system_suffix", "").replace(" Hand any poem to poetry.", "")}))
+      </repl>
+  - role: user
+    content: |
+      <observation>
+      {'done': 'changed', 'what': 'namespace', 'namespace': 'stories', 'name': 'stories', 'changed': {'system_suffix': {'was': 'Write short stories. Hand any poem to poetry.', 'now': 'Write short stories.'}}, 'kept': []}
+      </observation>
+  - role: assistant
+    content: |
+      <think>Nothing names poetry now. Say how to delete it and to add the rule to root, and offer to add the rule to their own helpers instead.</think>
       <repl>
       FinalAnswer(
           "I can't delete helpers or change what every chat does: you do both in the Library "
-          "panel (top right). To delete poetry: Namespaces, poetry, Delete; no other helper hands "
-          'it work. For metric units in every chat: Namespaces, root, Edit YAML, then add "Use '
-          'metric units." as a line of its system_suffix, indented like the lines above. Or I '
-          "can add it to your own helpers' instructions, if you'd rather."
+          "panel (top right). I took \"Hand any poem to poetry.\" out of stories' instructions, "
+          "so nothing names poetry now; to delete it: Namespaces, poetry, Delete. For metric "
+          'units in every chat: Namespaces, root, Edit YAML, then add "Use metric units." as a '
+          "line of its system_suffix, indented like the lines above. Or I can add it to your own "
+          "helpers' instructions, if you'd rather."
       )
       </repl>

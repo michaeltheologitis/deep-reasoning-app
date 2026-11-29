@@ -2437,7 +2437,12 @@ LIBRARIANS_PANEL_WRITES = {
         )
     ],
     "say how to delete a helper or change every chat": [
-        ("add", "poetry", "system_suffix: Answer in verse.\n")
+        ("add", "poetry", "system_suffix: Answer in verse.\n"),
+        (
+            "add",
+            "stories",
+            "system_suffix: Write short stories. Hand any poem to poetry.\n",
+        ),
     ],
     "write, try and grant a tool": [
         (

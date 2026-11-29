@@ -60,9 +60,10 @@ messages:
       <think>Grant it to billing, keeping its own tools and instructions, with a line saying when to use it.</think>
       <repl>
       import yaml
-      own = yaml.safe_load(library.show("billing")["yaml"])
+      own = yaml.safe_load(library.show("billing")["yaml"]) or {}
       use = "For an invoice's total, call invoice_total(path) with the file's name."
-      print(library.change_namespace("billing", {"tools": [*own.get("tools", []), "invoice_total"], "system_suffix": f"{own['system_suffix'].rstrip()}\n{use}"}))
+      suffix = f"{own.get('system_suffix', '').rstrip()}\n{use}".strip()
+      print(library.change_namespace("billing", {"tools": [*own.get("tools", []), "invoice_total"], "system_suffix": suffix}))
       </repl>
   - role: user
     content: |

@@ -559,10 +559,11 @@ the thing), a namespace's with changed (each field's before and after), a tool's
 {source, factory, settings}. changes(turn) gives this chat's changes in its message \
 `turn`, numbered from 1. Only these show what changed, the panel's edits included: the \
 historian can't. To undo a change, write its before back from that value, never \
-retyped, as the undo example does for a namespace; add_namespace(name, \
-change["before"]) for one deleted; write_decomposition(namespace, change["before"]); \
-write_tool(name, **change["before"]). Undoing an addition is a delete, which the user \
-does in the panel.
+retyped: change_namespace(name, {f: v["before"] for f, v in \
+change["changed"].items()}), which keeps later changes to other fields; \
+add_namespace(name, change["before"]) for one deleted; write_decomposition(namespace, \
+change["before"]); write_tool(name, **change["before"]). Undoing an addition is a \
+delete, which the user does in the panel.
 Each write returns {done, what, name, …}; done says "nothing changed: …" when what you \
 gave was already stored, as when a .replace(…) matched nothing, and a tool's problems \
 name a line break its Python types as a backslash and n: write it again with \\n. A \
@@ -579,10 +580,11 @@ none).
   library.change_namespace(name, yaml, replace=False): sets only the fields yaml \
 gives, keeping the others; a field set to None is taken out. A field given replaces \
 the namespace's own whole, lists and vars too: to grant one more tool, give its own \
-tools and the new one. Change part of a text as a value read from show(name)["yaml"], \
-never as YAML text, as the examples do. With replace=True, yaml is its whole own \
-YAML. It returns changed, each field it changed with what it was and what it is now \
-({field: {was, now}}), and kept.
+tools and the new one. Change part of a text as a value, never as YAML text: own = \
+yaml.safe_load(library.show(name)["yaml"]) or {}; change_namespace(name, \
+{"system_suffix": own.get("system_suffix", "").replace(old, new)}). With replace=True, \
+yaml is its whole own YAML. It returns changed, each field it changed with what it was \
+and what it is now ({field: {was, now}}), and kept.
   library.write_decomposition(namespace, name, turns): adds the worked example `name` \
 to `namespace`, or replaces the one of that name. turns, in order: {"user": the task}; \
 then each step, {"think": its reasoning, "code": its Python}, each but the last \
@@ -601,10 +603,12 @@ deep_reasoner.primitives.Func(value, description=…): value is what agents call
 tool's name (a function, or an object whose methods they call), and description what \
 they are told it does. A tool that needs the model takes the agent's llm as an \
 argument and calls llm(prompt) for text; never name a model or call client. The tool \
-is built in an empty folder to check it, but not called: try it yourself first on the \
-user's real inputs, as the tool example does. Once a namespace grants a custom tool, it \
-runs at the start of every chat's run, so a grant first builds it and is refused if it \
-doesn't build. Writing or granting a tool works only in a chat on the local REPL.
+is built in an empty folder to check it, but not called: try it yourself first, on \
+the user's real inputs (their files in this chat's folder, and the forms they type), \
+then write it: scope = {}; exec(source, scope); tool = scope[factory](None, settings \
+or {}).value; print(tool(…)). Once a namespace grants a custom tool, it runs at the \
+start of every chat's run, so a grant first builds it and is refused if it doesn't \
+build. Writing or granting a tool works only in a chat on the local REPL.
 Only the user deletes anything (in the Library panel: a namespace under Namespaces, \
 which refuses one another's spawn lists, a decomposition under Decompositions, an \
 ungranted tool under Tools) or changes root, a namespace's repl or reasoner, which \
