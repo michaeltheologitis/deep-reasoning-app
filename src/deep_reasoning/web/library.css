@@ -58,7 +58,7 @@
 .row[aria-expanded="true"] > .ns-name { display: block; }
 .row[aria-expanded="true"] > .ns-name > span { white-space: normal; overflow-wrap: anywhere; }
 .lib-detail { color: var(--dim); }
-.lib-star { flex: none; color: var(--accent); }
+.lib-star { flex: none; }
 .lib-tree .row { padding-left: calc(4px + min(var(--depth, 0), var(--deepest-indent)) * 2ch); }
 .lib-tree .lib-entry > .lib-open { margin-left: calc(0.5ch + min(var(--depth, 0), var(--deepest-indent)) * 2ch); }
 .lib-open { gap: 8px; padding-block: 4px 6px; }
@@ -75,12 +75,14 @@
   .lib-fields dt:not(:first-child) { margin-top: 4px; }
 }
 .lib-source { color: var(--dim); font-style: italic; }
-.lib-source.here { color: var(--accent); font-style: normal; }
+.lib-source.here { font-style: normal; }
 
 .lib-actions { display: flex; flex-wrap: wrap; gap: 2ch; }
 .lib-action { color: var(--dim); }
 .lib-action:hover, .lib-action[aria-expanded="true"] { color: var(--fg); }
 .lib-pre, .lib-doc { margin-left: 0; }
+/* a suffix or a tool's description is prose, kept to its lines */
+.lib-doc { font-family: var(--ui); font-size: inherit; }
 /* YAML and docstrings keep their lines and scroll sideways */
 .lib-pre { white-space: pre; overflow-wrap: normal; overflow-x: auto; }
 
@@ -99,13 +101,14 @@
 .lib-form-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 2ch; }
 .lib-yaml {
   flex: none; box-sizing: border-box; width: 100%; max-height: var(--editor-max-height); overflow: auto;
-  padding: 8px 10px; background: var(--code); border: 1px solid var(--edge); border-radius: 4px; white-space: pre; tab-size: 2;
+  padding: 8px 10px; background: var(--code); border: 1px solid var(--edge); border-radius: var(--radius); white-space: pre; tab-size: 2;
+  font-family: var(--mono); font-size: var(--mono-size);
 }
 .lib-yaml:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
 /* on a phone its long lines wrap, as scrolling a field sideways by touch loses the place */
 @media (max-width: 720px) { .lib-yaml { white-space: pre-wrap; overflow-wrap: anywhere; } }
 .lib-keys { margin-top: -4px; color: var(--dim); font-size: 0.92em; }
-.lib-form select { max-width: 100%; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--edge); border-radius: 3px; padding: 1px 4px; }
+.lib-form select { max-width: 100%; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--edge); border-radius: 4px; padding: 1px 4px; }
 .lib-file-pick { position: relative; cursor: pointer; }
 .lib-file-pick:has(:focus-visible) { outline: 1px solid var(--accent); outline-offset: 1px; }
 .lib-file-pick input { position: absolute; top: 0; left: 0; width: 1px; height: 1px; opacity: 0; }
@@ -125,8 +128,10 @@
 .lib-call-notes { display: flex; flex-direction: column; gap: 2px; }
 .lib-call-notes p { margin: 0; overflow-wrap: anywhere; }
 .lib-call-notes p::before { content: "Note: "; color: var(--dim); }
-.lib-primary { color: var(--accent); }
-.lib-primary:disabled { color: var(--dim); cursor: default; }
+/* a form's Save or Add: bordered, as the only button that looks like one */
+.lib-primary { color: var(--fg); border: 1px solid var(--edge); border-radius: var(--radius); padding: 0 10px; }
+.lib-primary:hover { border-color: var(--fg); }
+.lib-primary:disabled { color: var(--dim); border-color: var(--faint); cursor: default; }
 .lib-confirm { margin: 0; color: var(--ok); overflow-wrap: anywhere; }
 /* what Update built-ins would change, then its Update and Keep as is */
 .lib-update { align-self: stretch; }

@@ -783,7 +783,7 @@ function noteMark(notes) {
 const noteList = (notes) => notes.length > 0 && element("div", { class: "lib-call-notes" }, notes.map((text) => element("p", {}, text)));
 
 // what a namespace or tool agents still run with may need looking at, as a grant runs ignore or a line break typed as \n: ◆ in the warn
-// colour, as a run's Left out line, not a ✗
+// colour, not a ✗
 function warningMark(warnings) {
   const count = warnings.length;
   const label = `${count} warning${count === 1 ? "" : "s"}`;

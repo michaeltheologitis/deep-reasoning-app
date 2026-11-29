@@ -42,7 +42,8 @@ import {
   whenChangesApply,
 } from "./tree.js";
 
-const SPIN_MS = 120;
+// often enough for a running clock's tenths
+const TICK_MS = 120;
 const STICK_PX = 80;
 // past the widest the log is: CSS cuts each part to fit
 const TRAIL_CHARS = 120;
@@ -177,7 +178,7 @@ function liveSummary(turn, live, switched) {
   const running = countAgents(turn, (agent) => agent.status === "running");
   const stop = live && (live.stopping ? element("span", { class: "working" }, STOPPING) : STOP_HINT);
   const facts = [clock(turn.started), running > 0 && `${plural(running, "sub-agent")} running`, modelView(turn), switched, stop];
-  return [element("span", { class: "working" }, "Reasoning… "), "(", join(facts.filter(Boolean), " · "), ")"];
+  return [spinner(), " ", element("span", { class: "working" }, "Reasoning… "), "(", join(facts.filter(Boolean), " · "), ")"];
 }
 
 // The tasks of the sub-agents above the run's newest step, then the step.
@@ -193,7 +194,7 @@ function renderTrail({ tasks, step }) {
 }
 
 function renderPrompt(turn) {
-  return clamped(turn, "prompt", turn.prompt, () => element("div", { class: "user" }, element("span", { class: "prompt" }, "> "), turn.prompt));
+  return clamped(turn, "prompt", turn.prompt, () => element("div", { class: "user" }, turn.prompt));
 }
 
 // A run out of turns has no answer: the worker's words saying so (an older run's, the engine's) show as its failure.
@@ -222,7 +223,6 @@ function renderTurn(turn, previous) {
     renderPrompt(turn),
     toggler(turn, { class: "summary" }, [
       caret(open),
-      going ? spinner() : decor("✻"),
       element("span", { class: "text" }, going ? liveSummary(turn, live, switched) : summary(turn, switched)),
     ]),
     live && !open && (latest ? out(renderTrail(latest)) : out(word)),
@@ -230,7 +230,7 @@ function renderTurn(turn, previous) {
     renderTurnAnswer(turn),
     turn.outcome === "failed" && turn.detail && out(failureView(turn.detail, { model: turn.model }), { tone: "err", full: true }),
     turn.changes.length > 0 && element("div", { class: "changes" }, turn.changes.map(renderListedChange)),
-    turn.pages.length > 0 && element("div", { class: "pages" }, turn.pages.map((step) => pageLink(step, { class: "page-line" }, decor("↗ "), `page: ${asText(step.title)}`))),
+    turn.pages.length > 0 && element("div", { class: "pages" }, turn.pages.map((step) => pageLink(step, { class: "page-line" }, `page: ${asText(step.title)}`, decor(" ↗")))),
   );
   return remember(turn, el, () => renderTurn(turn, previous));
 }
@@ -239,7 +239,7 @@ function renderWelcome() {
   return element(
     "div",
     { class: "welcome" },
-    element("div", { class: "hi" }, "✻ Deep Reasoning"),
+    element("div", { class: "hi" }, "Deep Reasoning"),
     element("p", {}, "Ask anything. Each run shows how it got its answer as a tree you open level by level."),
   );
 }
@@ -295,7 +295,7 @@ function renderChat(chat) {
     element(
       "button",
       { type: "button", class: "pick", "data-key": `chat:${chat.id}`, "aria-current": current && "page", onclick: () => select(chat, { focus: PICKED }), ondblclick: () => setUi({ renaming: chat }) },
-      element("span", { class: "mark" }, live ? spinner() : current ? "●" : ""),
+      element("span", { class: "mark", "aria-hidden": "true" }, live ? spinner() : current ? "●" : ""),
       // cut to fit, whole in its tooltip
       element("span", { class: "name", title: chat.title }, chat.title),
     ),
@@ -1453,7 +1453,7 @@ function wire() {
   });
   setInterval(() => {
     if (state.chats.some((chat) => chat.live != null)) tick();
-  }, SPIN_MS);
+  }, TICK_MS);
   // this tab's run, off screen, may end unseen
   setInterval(() => {
     if (state.own && !liveIn(state.own.chat)) refresh();
