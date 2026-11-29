@@ -100,7 +100,7 @@ To make a rule apply to every chat, add it to root:
 - Only open a Library file or import a config you trust. Custom tools are Python, and they run on your computer.
 - A Library made by an older version keeps its own copies of root, librarian and historian. To bring them up to date,
   open **Namespaces** in the Library panel and press **Update built-ins**: it lists what it would change, and leaves
-  alone anything you or the librarian changed.
+  alone anything you or the librarian changed or deleted.
 
 ## Commands
 

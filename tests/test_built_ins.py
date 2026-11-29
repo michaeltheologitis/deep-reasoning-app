@@ -1,3 +1,4 @@
+import re
 from contextlib import closing
 
 import pytest
@@ -12,19 +13,24 @@ from deep_reasoning.built_ins import (
     plan_shown,
     seed_digests,
     update_built_ins,
+    write_example,
 )
 from deep_reasoning.library import (
     ChangedMeanwhile,
+    LibraryError,
     add_decomposition,
     change_namespace,
+    delete_decomposition,
     delete_namespace,
-    edit_decomposition,
     fields_of,
     namespace_yaml,
     open_library,
     read_changes,
+    writing,
 )
 
+# How a line says the user did it, in the app's local time.
+TODAY = r"\(today \d\d:\d\d\)"
 OWN_EXAMPLE = """\
 name: count the open tickets
 messages:
@@ -59,6 +65,17 @@ def said(connection):
 
 def update(connection):
     return update_built_ins(connection, plan_shown(built_ins_plan(connection)))
+
+
+def names_in(connection, namespace):
+    return [name for name, _ in held(connection)[namespace][1]]
+
+
+def written(library, sql, *values):
+    """Run *sql* on the Library at *library* as an earlier version could have written
+    it, before the record of changes kept anything."""
+    with closing(open_library(library)) as connection, writing(connection):
+        connection.execute(sql, values)
 
 
 def test_the_seed_versions_hold_every_current_seed():
@@ -109,41 +126,119 @@ def test_an_example_the_app_no_longer_seeds_is_removed(library):
 
 
 def test_a_changed_suffix_or_example_is_kept_and_listed(library):
-    with closing(open_library(made_by(library, EARLY))) as connection:
+    made_by(library, EARLY)
+    name = "explain an earlier answer"
+    written(
+        library,
+        "UPDATE decompositions SET yaml = yaml || '# mine\n' WHERE namespace = 'root'"
+        " AND name = ?",
+        name,
+    )
+    with closing(open_library(library)) as connection:
         change_namespace(
             connection, "historian", "system_suffix: Answer in French.\n", merge=True
         )
-        name = "explain an earlier answer"
-        was = held(connection)["root"][1][0][1]
-        edit_decomposition(connection, "root", name, was, was + "# mine\n")
+        mine = dict(held(connection)["root"][1])[name]
         lines = said(connection)
         update(connection)
         stored = held(connection)
-    assert (
-        "Keep historian's system_suffix as it is: it was changed since the app wrote it"
-        in lines
+    assert any(
+        re.fullmatch(
+            f"Keep historian's system_suffix as it is: you changed it {TODAY}", line
+        )
+        for line in lines
     )
     assert (
         f'Keep "{name}" in root as it is: it was changed since the app wrote it'
         in lines
     )
     assert "Answer in French." in stored["historian"][0]
-    assert (name, was + "# mine\n") in stored["root"][1]
+    assert (name, mine) in stored["root"][1]
 
 
-def test_a_deleted_historian_isnt_made_again(library):
-    with closing(open_library(made_by(library, EARLY))) as connection:
-        delete_namespace(connection, "historian", 3)
+def test_what_the_user_deleted_or_took_out_stays_out(library):
+    with closing(open_library(library)) as connection:
+        was = dict(held(connection)["librarian"][1])["what changed"]
+        delete_decomposition(connection, "librarian", "what changed", was)
+        change_namespace(connection, "librarian", "spawn: null\n", merge=True)
         lines = said(connection)
         update(connection)
         stored = held(connection)
-    assert "historian" not in stored
-    assert (
-        "Keep librarian's spawn as it is: the app's names historian, which the Library"
-        " no longer has"
-    ) in lines
-    assert 'Add "put a table on a page" to root' not in lines
+    assert re.fullmatch(
+        f"Keep librarian's spawn unset: you took it out {TODAY}", lines[0]
+    )
+    assert re.fullmatch(
+        f'Keep "what changed" out of librarian: you deleted it {TODAY}', lines[1]
+    )
+    assert len(lines) == 2
     assert "spawn" not in fields_of(stored["librarian"][0])
+    assert "what changed" not in dict(stored["librarian"][1])
+
+
+@pytest.mark.parametrize(
+    ("deleted", "examples", "hand_off", "kept"),
+    [
+        (
+            "historian",
+            3,
+            "put a table on a page",
+            (
+                "Keep librarian's spawn unset: the app's names historian, which the"
+                " Library no longer has"
+            ),
+        ),
+        ("librarian", 0, "read the Library", None),
+    ],
+)
+def test_a_deleted_built_in_namespace_isnt_made_again(
+    library, deleted, examples, hand_off, kept
+):
+    with closing(open_library(made_by(library, EARLY))) as connection:
+        delete_namespace(connection, deleted, examples)
+        lines = said(connection)
+        update(connection)
+        stored = held(connection)
+        root = names_in(connection, "root")
+    assert deleted not in stored
+    assert f'Add "{hand_off}" to root' not in lines
+    assert hand_off not in root
+    assert kept is None or kept in lines
+    assert not [line for line in lines if deleted in line and line != kept]
+
+
+def test_an_update_keeps_the_namespaces_other_fields(library):
+    with closing(open_library(made_by(library, EARLY))) as connection:
+        change_namespace(connection, "librarian", "vars:\n  tone: brief\n", merge=True)
+        update(connection)
+        fields = fields_of(namespace_yaml(connection, "librarian"))
+    seeded = fields_of(built_ins(fresh_rows())["librarian"][0])
+    assert fields == seeded | {"vars": {"tone": "brief"}}
+
+
+def test_root_granting_history_as_once_seeded_grants_llm_alone(library):
+    made_by(library, EARLY)
+    written(
+        library,
+        "UPDATE namespaces SET yaml = ? WHERE name = 'root'",
+        "tools:\n- llm\n- history\n",
+    )
+    with closing(open_library(library)) as connection:
+        assert "Update root's tools" in said(connection)
+        update(connection)
+        assert fields_of(namespace_yaml(connection, "root"))["tools"] == ["llm"]
+
+
+def test_an_example_that_wouldnt_render_refuses_the_update(library):
+    broken = OWN_EXAMPLE.replace(
+        "    <repl>", "    {{ tickets.__class__ }}\n    <repl>"
+    )
+    example = {"namespace": "root", "name": "count the open tickets", "now": broken}
+    with closing(open_library(library)) as connection:
+        with pytest.raises(
+            LibraryError, match="wouldn't render, so nothing was updated"
+        ):
+            write_example(connection, example | {"action": "add"}, set())
+        assert "count the open tickets" not in names_in(connection, "root")
 
 
 def test_a_library_as_new_is_up_to_date(library):
@@ -156,9 +251,27 @@ def test_the_users_own_examples_follow_the_apps(library):
     with closing(open_library(made_by(library, EARLY))) as connection:
         add_decomposition(connection, "root", OWN_EXAMPLE)
         update(connection)
-        names = [name for name, _ in held(connection)["root"][1]]
+        names = names_in(connection, "root")
     seeded = [name for name, _ in built_ins(fresh_rows())["root"][1]]
     assert names == [*seeded, "count the open tickets"]
+
+
+def test_the_users_own_examples_keep_their_place(library):
+    with closing(open_library(made_by(library, EARLY))) as connection:
+        add_decomposition(connection, "root", OWN_EXAMPLE)
+        for name in ("say what each sub-agent did", "show it on a page"):
+            connection.execute(
+                "UPDATE decompositions SET rowid = (SELECT max(rowid) + 1 FROM"
+                " decompositions) WHERE namespace = 'root' AND name = ?",
+                (name,),
+            )
+        before = names_in(connection, "root")
+        update(connection)
+        after = names_in(connection, "root")
+    seeded = [name for name, _ in built_ins(fresh_rows())["root"][1]]
+    assert before[1] == "count the open tickets"
+    assert [name for name in after if name in before] == before
+    assert [name for name in after if name in seeded] == seeded
 
 
 def test_the_preview_changes_nothing(library):
@@ -177,14 +290,22 @@ def test_the_update_is_recorded_as_the_panels_and_can_be_undone(library):
         librarian = next(each for each in changes if each["name"] == "librarian")
         change_namespace(connection, "librarian", librarian["before"])
         undone = namespace_yaml(connection, "librarian")
+        lines = said(connection)
     rows = {(each["what"], each["namespace"], each["name"]) for each in plan}
     namespaces = {namespace for what, namespace, _ in rows if what == "field"}
     assert len(changes) == len(namespaces) + len(rows) - len(
         [row for row in rows if row[0] == "field"]
     )
-    assert {each["by"] for each in changes} == {"panel"}
+    assert {(each["by"], each["label"]) for each in changes} == {
+        ("panel", "Update built-ins")
+    }
     assert librarian["before"] == "tools:\n- library\n"
     assert undone == librarian["before"]
+    assert [line for line in lines if "librarian's" in line] == [
+        line
+        for line in lines
+        if re.fullmatch(f".* unset: you took it out {TODAY}", line)
+    ]
 
 
 def test_an_update_after_the_library_changed_is_refused(library):

@@ -866,21 +866,24 @@ async function previewBuiltIns(refusal = null) {
   else reveal(builtIns.changes.some(changing) ? "built-ins-update" : "built-ins-close");
 }
 
+// Closing the panel while it saves drops the list: a refusal brings it back, with why, so the panel shows it once opened again.
 async function applyBuiltIns(button) {
   button.disabled = true;
-  const count = builtIns.changes.filter(changing).length;
+  const { changes } = builtIns;
+  const count = changes.filter(changing).length;
   try {
-    await changeLibrary("POST", BUILT_INS_URL, { seen: builtIns.changes });
+    await changeLibrary("POST", BUILT_INS_URL, { seen: changes });
   } catch (error) {
     if (error.status === CONFLICT) {
       await load();
       return previewBuiltIns(error.message);
     }
-    builtIns.refusal = error.message;
+    builtIns = { changes, refusal: error.message };
     render();
     reveal("built-ins-update");
     return;
   }
+  if (!builtIns) return;
   closeBuiltIns();
   say(builtInsSaid, `Updated ${count} built-in${count === 1 ? "" : "s"}; the Changes tab lists each, to undo.`);
 }
@@ -998,9 +1001,9 @@ function renderData() {
   return [group("Preloaded variables", rows)];
 }
 
-// Who made a change, as the record says: the panel, an import of its file, or a chat by its title.
+// Who made a change, as the record says: the panel (its Update built-ins by its label), an import of its file, or a chat by its title.
 function madeBy({ by, label }) {
-  if (by === "panel") return "in the panel";
+  if (by === "panel") return label == null ? "in the panel" : `by the panel's ${label}`;
   if (by === "import") return `by an import of ${label}`;
   return label == null ? "in a chat since deleted" : `in the chat "${label}"`;
 }
@@ -1080,7 +1083,7 @@ function arrowTabs(e) {
 // Opened, it reads the Library again, as an import or another tab may have changed it.
 function setOpen(open) {
   deleting = null;
-  builtIns = null;
+  if (!open) builtIns = null;
   clearSaid();
   showPanel(panel, toggleButton, open);
   if (!open) return;

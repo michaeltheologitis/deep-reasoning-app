@@ -15,13 +15,17 @@ versions seeded instead, as JSON, as tests/old_libraries.json holds two of them:
 import argparse
 import io
 import json
+import logging
 import os
 import subprocess
 import sys
 import tarfile
 import tempfile
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+import structlog
 
 from deep_reasoning.built_ins import (
     SEED_QUERIES,
@@ -30,6 +34,7 @@ from deep_reasoning.built_ins import (
     seed_digests,
 )
 
+log = structlog.get_logger()
 REPO = Path(__file__).resolve().parents[1]
 PACKAGE = "src/deep_reasoning"
 # Run with a version's package first on the path, so its own open_library seeds the file.
@@ -89,38 +94,50 @@ def rows_at(commit):
 
 def merged(found):
     """Every digest in *found*, each a seed_digests(), by built-in, sorted: null first."""
+    digests = defaultdict(set)
+    for each in found:
+        for kind, namespace, name, value in items(each):
+            digests[kind, namespace, name].add(value)
     merged = {"fields": {}, "examples": {}}
-    for digests in found:
-        for kind, by_namespace in digests.items():
-            for namespace, items in by_namespace.items():
-                for name, value in items.items():
-                    held = merged[kind].setdefault(namespace, {}).setdefault(name, [])
-                    if value not in held:
-                        held.append(value)
-    for by_namespace in merged.values():
-        for items in by_namespace.values():
-            for held in items.values():
-                held.sort(key=lambda value: (value is not None, value or ""))
+    for (kind, namespace, name), values in sorted(digests.items()):
+        held = sorted(values, key=lambda value: (value is not None, value or ""))
+        merged[kind].setdefault(namespace, {})[name] = held
     return merged
+
+
+def items(digests):
+    """Each built-in in seed_digests() *digests*, as (kind, namespace, name, digest)."""
+    return [
+        (kind, namespace, name, value)
+        for kind, by_namespace in digests.items()
+        for namespace, by_name in by_namespace.items()
+        for name, value in by_name.items()
+    ]
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--rows", metavar="COMMIT", nargs="+")
     args = parser.parse_args()
+    # Importing deep_reasoner quiets structlog to warnings; the summary goes to stderr.
+    structlog.configure(
+        wrapper_class=structlog.make_filtering_bound_logger(logging.INFO),
+        logger_factory=structlog.PrintLoggerFactory(sys.stderr),
+    )
     if git("rev-parse", "--is-shallow-repository").strip() == b"true":
         sys.exit("This clone is shallow: run git fetch --unshallow first.")
     if args.rows:
         rows = {commit: rows_at(commit) for commit in args.rows}
-        json.dump(rows, sys.stdout, indent=1, ensure_ascii=False)
-        print()
+        sys.stdout.write(json.dumps(rows, indent=1, ensure_ascii=False) + "\n")
         return
     with ThreadPoolExecutor(os.cpu_count()) as pool:
         found = list(pool.map(rows_at, versions()))
     digests = [seed_digests(*rows) for rows in [*found, fresh_rows()]]
     text = json.dumps(merged(digests), indent=1, sort_keys=True)
     SEED_VERSIONS_FILE.write_text(text + "\n", encoding="utf-8")
-    print(f"{len(found)} versions and this checkout's: wrote {SEED_VERSIONS_FILE}")
+    log.info(
+        "seed_versions.written", versions=len(found) + 1, file=str(SEED_VERSIONS_FILE)
+    )
 
 
 if __name__ == "__main__":
