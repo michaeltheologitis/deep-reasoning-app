@@ -63,8 +63,8 @@ You pick which namespace a chat talks to under the message box. Every Library st
   so a rule added to root applies everywhere.
 - **librarian** builds and changes your helpers. Ask it in plain words: "make me a helper that summarises my sales
   CSV", "make its answers shorter", "undo that". It writes instructions, worked examples and custom Python tools, then
-  tells you what it changed. It can't delete anything or change root: you do those in the Library panel, and it tells
-  you how.
+  tells you what it changed, and gives the helpers it makes a worked example of their job, tried on your own files. It
+  can't delete anything or change root: you do those in the Library panel, and it tells you how.
 - **historian** answers questions about earlier messages ("how did you get that number?", "show that as a table") from
   what the run recorded, instead of guessing or redoing the work. Other agents hand such questions to it, so you rarely
   pick it yourself.

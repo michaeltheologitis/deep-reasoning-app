@@ -580,8 +580,9 @@ def test_root_hands_questions_about_the_library_to_the_librarian_which_answers_t
 
 
 def test_a_spawn_list_the_librarian_restricts_keeps_both_hand_offs(library, tmp_path):
-    # As the librarian is told to write one: keeping the historian and itself.
-    assert "spawn lists them, historian and librarian" in LIBRARIAN_SUFFIX
+    # As the librarian's team example writes one: keeping the historian and itself.
+    [team] = [each for each in LIBRARIANS if each.name == "build a team"]
+    assert '"spawn": ["route", "costs", "historian", "librarian"]' in str(team.messages)
     with closing(open_library(library)) as connection:
         add_namespace(connection, "scheduler", "spawn: [historian, librarian]\n")
     shown = shown_hand_offs(library, tmp_path)
@@ -2179,8 +2180,8 @@ def test_the_seeded_examples_and_the_engines_own_namespace_examples_pass(library
         for row in namespaces
         for each in row["decompositions"]
     ]
-    # the twenty seeded, advisors.yaml's five, and experience.yaml's two, one with a message after its answer
-    assert len(rows) == 27
+    # the twenty-four seeded, advisors.yaml's five, and experience.yaml's two, one with a message after its answer
+    assert len(rows) == 31
     assert rows == [(name, []) for name, _ in rows]
 
 

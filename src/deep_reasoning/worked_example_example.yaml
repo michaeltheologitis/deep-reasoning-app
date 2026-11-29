@@ -1,49 +1,74 @@
 name: add a namespace with a worked example
 messages:
-  - {role: user, content: "Set up a recipes helper: it answers from my recipe files, the .txt files in my folder, and always names the recipe it used. Give it one example."}
+  - {role: user, content: "Set up a helper that answers questions about my spending, from the spreadsheet in my folder."}
   - role: assistant
     content: |
-      <think>One write per cell. First the helper, its instructions saying what it always does, in the user's words.</think>
+      <think>The folder line lists expenses_2026.csv, the spreadsheet: name it so, never by a pattern. Read its columns and first rows before writing anything that depends on them, printing what I read.</think>
       <repl>
-      print(library.add_namespace("recipes", {"system_suffix": "Answer from the recipe files, the .txt files in the working folder, and always name the recipe you used."}))
+      import csv
+      with open("expenses_2026.csv", encoding="utf-8") as file:
+          rows = list(csv.DictReader(file))
+      print(len(rows), "rows; the first two:", rows[:2])
       </repl>
   - role: user
     content: |
       <observation>
-      {'done': 'added', 'what': 'namespace', 'namespace': 'recipes', 'name': 'recipes'}
+      6 rows; the first two: [{'date': '2026-05-02', 'category': 'food', 'amount': '42.10'}, {'date': '2026-05-03', 'category': 'travel', 'amount': '18.00'}]
       </observation>
   - role: assistant
     content: |
-      <think>Now the example, as turns, typing no tags: its first step prints what it reads, as a cell shows only what it prints, and the next answers from what was printed, naming the recipe. Each code is a raw string over several lines.</think>
+      <think>One write per cell. First the helper: its instructions in the user's words, naming the file and its columns.</think>
       <repl>
-      turns = [
-          {"user": "What can I make with leeks?"},
-          {"think": "Read the recipe files and print each one that mentions leeks.", "code": r"""
-      from pathlib import Path
-      for path in sorted(Path().glob("*.txt")):
-          text = path.read_text(encoding="utf-8")
-          if "leek" in text.lower():
-              print(path.name, "|", text)
-      """},
-          {"observation": "leek_soup.txt | Leek and potato soup. Serves 4: 3 leeks, 2 potatoes, 1 litre of stock."},
-          {"think": "One recipe has leeks: answer from it, naming it.", "code": r"""
-      FinalAnswer("You can make leek and potato soup (leek_soup.txt): it serves 4 and needs 3 leeks, 2 potatoes and a litre of stock.")
-      """},
-      ]
-      print(library.write_decomposition("recipes", "what can I make with leeks", turns))
+      print(library.add_namespace("spending", {"system_suffix": "Answer questions about the user's spending from expenses_2026.csv in the working folder (columns date, category, amount)."}))
       </repl>
   - role: user
     content: |
       <observation>
-      {'done': 'added', 'what': 'decomposition', 'namespace': 'recipes', 'name': 'what can I make with leeks', 'problems': []}
+      {'done': 'added', 'what': 'namespace', 'namespace': 'spending', 'name': 'spending'}
+      </observation>
+  - role: assistant
+    content: |
+      <think>A helper learns its job from a worked example. Run the example's first step on the real file, keeping what it prints, so the observation is what that code really prints, never typed.</think>
+      <repl>
+      step = r"""
+      import csv
+      with open("expenses_2026.csv", encoding="utf-8") as file:
+          food = [float(row["amount"]) for row in csv.DictReader(file) if row["category"] == "food" and row["date"].startswith("2026-05")]
+      print(len(food), "food purchases in May, total", round(sum(food), 2))
+      """
+      printed = []
+      exec(step, {"print": lambda *parts, **_: printed.append(" ".join(map(str, parts)))})
+      print(*printed, sep="\n")
+      </repl>
+  - role: user
+    content: |
+      <observation>
+      3 food purchases in May, total 130.95
+      </observation>
+  - role: assistant
+    content: |
+      <think>Now the example, as turns, typing no tags: the step prints what it computed, and the next answers from its variables, typing no number.</think>
+      <repl>
+      turns = [
+          {"user": "How much did I spend on food in May?"},
+          {"think": "Read May's food rows from expenses_2026.csv; print their count and total.", "code": step},
+          {"observation": "\n".join(printed)},
+          {"think": "Answer from the variables.", "code": r"""FinalAnswer(f"You spent {sum(food):.2f} on food in May, in {len(food)} purchases.")"""},
+      ]
+      print(library.write_decomposition("spending", "spending on one thing in a month", turns))
+      </repl>
+  - role: user
+    content: |
+      <observation>
+      {'done': 'added', 'what': 'decomposition', 'namespace': 'spending', 'name': 'spending on one thing in a month', 'problems': []}
       </observation>
   - role: assistant
     content: |
       <think>Both were written, and the example has no problems.</think>
       <repl>
       FinalAnswer(
-          "I set up a recipes helper: it answers from the recipe files in your folder and always "
-          'names the recipe it used, with one example to follow, "what can I make with leeks". '
-          "Pick recipes under the message box to use it from your next message."
+          "I set up a spending helper: it answers from expenses_2026.csv in your folder, with one "
+          "worked example to follow, how much you spent on food in May. Pick spending under the "
+          "message box to use it from your next message."
       )
       </repl>

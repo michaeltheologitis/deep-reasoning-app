@@ -1,0 +1,69 @@
+name: build a team
+messages:
+  - {role: user, content: "Make me a team for my trips: one member plans the route, another works out the costs, and a coordinator I talk to."}
+  - role: assistant
+    content: |
+      <think>One write per cell. The members first, as siblings of the coordinator, never under it: one under another inherits its instructions and examples. Each gets its job in the user's words, and a spawn list of the historian alone, so it never hands its task to copies of itself.</think>
+      <repl>
+      print(library.add_namespace("route", {"system_suffix": "Plan the trip's route: its stops, the days at each and how to travel between them.", "spawn": ["historian"]}))
+      </repl>
+  - role: user
+    content: |
+      <observation>
+      {'done': 'added', 'what': 'namespace', 'namespace': 'route', 'name': 'route'}
+      </observation>
+  - role: assistant
+    content: |
+      <think>Then the other member.</think>
+      <repl>
+      print(library.add_namespace("costs", {"system_suffix": "Work out the trip's costs, item by item, and their total.", "spawn": ["historian"]}))
+      </repl>
+  - role: user
+    content: |
+      <observation>
+      {'done': 'added', 'what': 'namespace', 'namespace': 'costs', 'name': 'costs'}
+      </observation>
+  - role: assistant
+    content: |
+      <think>The coordinator: its instructions say which member gets which part, with the user's facts, handing on only what a question needs; its spawn list names the members, and the historian and librarian, so questions about earlier answers and the Library still reach them.</think>
+      <repl>
+      print(library.add_namespace("trips", {"system_suffix": "You plan trips with the user. Hand the route to route and the costs to costs, each with the user's facts, only what the question needs, then combine their answers.", "spawn": ["route", "costs", "historian", "librarian"]}))
+      </repl>
+  - role: user
+    content: |
+      <observation>
+      {'done': 'added', 'what': 'namespace', 'namespace': 'trips', 'name': 'trips'}
+      </observation>
+  - role: assistant
+    content: |
+      <think>Its worked example hands both parts on at once and combines the answers, so it does so on every trip.</think>
+      <repl>
+      turns = [
+          {"user": "Plan a weekend in Porto from Lisbon for two."},
+          {"think": "Both parts are needed: hand each member its part, with the user's facts, at once.", "code": r"""
+      parts = run_all({
+          "route": anext(subagent(namespace="route").send("Plan the route of a weekend in Porto from Lisbon, for two.")),
+          "costs": anext(subagent(namespace="costs").send("Work out the costs of a weekend in Porto from Lisbon, for two.")),
+      })
+      print(parts)
+      """},
+          {"observation": "{'route': 'Saturday: the train to Porto (3 h), then Ribeira. Sunday: Serralves, and the train back.', 'costs': 'Trains 120, hotel 110, food 90: 320 euros.'}"},
+          {"think": "Combine the two answers.", "code": r"""FinalAnswer(f"Route: {parts['route']}\n\nCosts: {parts['costs']}")"""},
+      ]
+      print(library.write_decomposition("trips", "plan a weekend trip", turns))
+      </repl>
+  - role: user
+    content: |
+      <observation>
+      {'done': 'added', 'what': 'decomposition', 'namespace': 'trips', 'name': 'plan a weekend trip', 'problems': []}
+      </observation>
+  - role: assistant
+    content: |
+      <think>All four were written, and the example has no problems.</think>
+      <repl>
+      FinalAnswer(
+          "I set up your trips team: talk to trips, which hands the route to route and the costs "
+          "to costs and combines their answers, with one worked example, a weekend in Porto. Pick "
+          "trips under the message box to use it from your next message."
+      )
+      </repl>

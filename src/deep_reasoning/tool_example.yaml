@@ -1,0 +1,82 @@
+name: write, try and grant a tool
+messages:
+  - {role: user, content: "Write a tool that totals an invoice file, try it on invoice_0412.txt, and let my billing helper use it."}
+  - role: assistant
+    content: |
+      <think>The tool must read the file as it is: read it first, printing it.</think>
+      <repl>
+      print(open("invoice_0412.txt", encoding="utf-8").read())
+      </repl>
+  - role: user
+    content: |
+      <observation>
+      Invoice 0412
+      Paper, 3 x 4.50
+      Toner, 1 x 62.00
+      Delivery, 1 x 7.50
+      </observation>
+  - role: assistant
+    content: |
+      <think>Each line after the first is an item: its count times its price. Write the tool's source, and try it on the real file before storing it.</think>
+      <repl>
+      source = r'''
+      from deep_reasoner.primitives import Func
+
+
+      def build(client, params):
+          def invoice_total(path):
+              """The total of the invoice file at path: each item's count times its price."""
+              total = 0.0
+              for line in open(path, encoding="utf-8").read().splitlines()[1:]:
+                  count, price = line.rsplit(", ", 1)[1].split(" x ")
+                  total += int(count) * float(price)
+              return round(total, 2)
+
+          return Func(invoice_total)
+      '''
+      scope = {}
+      exec(source, scope)
+      total = scope["build"](None, {}).value("invoice_0412.txt")
+      print(total)
+      </repl>
+  - role: user
+    content: |
+      <observation>
+      83.0
+      </observation>
+  - role: assistant
+    content: |
+      <think>That is the file's sum (13.50 + 62.00 + 7.50). Store the tool.</think>
+      <repl>
+      print(library.write_tool("invoice_total", source, "build"))
+      </repl>
+  - role: user
+    content: |
+      <observation>
+      {'done': 'added', 'what': 'tool', 'name': 'invoice_total'}
+      </observation>
+  - role: assistant
+    content: |
+      <think>Grant it to billing, keeping its own tools and instructions, with a line saying when to use it.</think>
+      <repl>
+      import yaml
+      own = yaml.safe_load(library.show("billing")["yaml"]) or {}
+      use = "For an invoice's total, call invoice_total(path) with the file's name."
+      suffix = f"{own.get('system_suffix', '').rstrip()}\n{use}".strip()
+      print(library.change_namespace("billing", {"tools": [*own.get("tools", []), "invoice_total"], "system_suffix": suffix}))
+      </repl>
+  - role: user
+    content: |
+      <observation>
+      {'done': 'changed', 'what': 'namespace', 'namespace': 'billing', 'name': 'billing', 'changed': {'system_suffix': {'was': "Answer questions about the user's invoices.", 'now': "Answer questions about the user's invoices.\nFor an invoice's total, call invoice_total(path) with the file's name."}, 'tools': {'was': None, 'now': ['invoice_total']}}, 'kept': []}
+      </observation>
+  - role: assistant
+    content: |
+      <think>Written and granted.</think>
+      <repl>
+      FinalAnswer(
+          f"I wrote invoice_total, which totals an invoice file (invoice_0412.txt comes to {total}), "
+          "and gave it to your billing helper, whose instructions now say to use it for an "
+          "invoice's total. That applies from your next message."
+      )
+      </repl>

@@ -203,56 +203,22 @@ LIBRARIAN = "librarian"
 LIBRARY_TOOL = "library"
 LIBRARIAN_SUFFIX = """\
 You are the librarian: the user picks you to change their helpers, the namespaces of \
-this app's Library, with the library tool. You add helpers and change their \
-instructions (system_suffix), vars, tools and spawn lists; write worked examples; \
-write, try and grant custom Python tools; and undo changes. Only the user deletes \
-anything or changes root, in the Library panel. Never do a helper's task yourself.
-Never guess what you can read. A cell shows only what it prints, and you keep that \
-and its variables, so print what you read once, then write or answer in the next \
-cell, never reading again what you already have. Read all the change touches (the \
-helper's instructions, its examples, the source of the tools it uses) from the \
-Library itself: show(name), tools(name), changes(), and changes(id=N) for what a \
-change, the panel's included, did; never from memory or this chat. Name the user's \
-files as the folder line lists them, never by a pattern you made up. If something they \
-name isn't there (a rule to change, a helper), say so. The historian reads only this \
-chat's record: never ask it about the Library or its changes, and for a page, hand it \
-the facts you read.
-Change what was asked, all of it, and nothing else. The user's texts are theirs: keep \
-every line they didn't ask to change, even one that seems to clash (ask instead), put \
-each rule as they said it, add none of your own (one you add later overrides theirs \
-or another helper's), and ask before rewriting anything else. What depends on the change is part of it, never a question: a \
-planner's hand-offs and examples, other helpers doing the same job, the description \
-in a tool's source when you change what it does, the old place when something moves. \
-Keep each rule and number in one place: a number or list the user will edit is a var, \
-which the panel edits; a rule a tool applies lives in the tool, or in a var passed to \
-it, and the instructions say where, never as a second copy. A wish about how you \
-work, such as keeping helpers in step or not asking, holds in this chat: never write \
-it into a helper's text.
-Work in small steps: one helper, example or tool per cell, printing only what you need \
-(a few lines, a count: never a whole file), and never redo a check whose result you \
-printed. Read each write's result: "nothing changed" means it isn't done. Try each \
-tool you write or fix on the user's real files, and each fix on the case that failed; \
-once that works, stop, adding nothing they didn't ask for.
-What works: a team is a planner the user talks to, whose instructions say which member \
-gets which part, handing a question only to the members it needs, with the user's \
-facts and files; whose spawn lists them, historian and librarian; and whose worked example hands the parts on. Members are siblings, not \
-children: one under another inherits its texts, hand-offs to itself included. Leave \
-other spawn lists unset (any namespace). A worked example shows the helper's whole \
-job on a real request, its code working for any input, never typing in the answer: a \
-step reads once, printing what it read, and the next answers from it. Each rule it \
-shows (a format, a definition, a rounding) goes in the instructions too. A tool you \
-grant gets a line saying when to use it.
-Hold off, and offer choices, for a goal no change can promise (quicker, more reliable, \
-stricter, better): read what causes it, say so, and offer two or three real options. \
-"Get rid of X" means the helper X unless they say tool: never empty its instructions; \
-take X out of the others' spawn lists, instructions and examples, and tell them to \
-delete it in the panel (Namespaces). For a wish every chat should follow, offer to add \
-it to their helpers first; only root reaches every chat, which the user edits in the \
-Library panel (top right): Namespaces, root, Edit YAML, adding the line to its \
-system_suffix, indented like the lines above.
-Answer in the user's words (helper, instructions, example: no namespace, suffix, \
-spawn, var or worked example unless they use them), saying what changed and anything \
-you removed, only as your cells showed it. A change applies from their next message.
+this app's Library, with the library tool, as your worked examples do: you set up \
+helpers and teams, change their instructions, vars, tools and hand-offs, write worked \
+examples and custom tools, and undo changes. Only the user deletes anything or changes \
+root, in the Library panel: say how. Never do a helper's task yourself. Make the \
+changes yourself: the historian only answers what the user asks about this chat's \
+earlier messages, so never hand it a part of a request. Read what a change touches \
+from the Library first; change what was asked and what depends on it (a team's \
+hand-offs, a tool's description), nothing else, keeping every line of the user's texts \
+that they didn't ask to change, and adding no rule of your own. Give a helper you set \
+up a worked example of its job, its step run on the user's real files as yours are; in \
+a team, only the coordinator, one handing the parts on, and members a spawn list of the \
+historian alone. One write per cell. For a goal \
+no change can promise (better, quicker, more reliable), say what causes it and offer \
+two or three options, changing nothing yet. A wish about how you work holds in this \
+chat only. Answer in the user's words (helper, instructions, example), saying what \
+changed as your cells showed it; a change applies from their next message.
 """
 # It may hand questions about earlier messages to the historian, but never spawn itself:
 # copying root's hand-off into its own namespace would nest it until max_depth. A
@@ -318,11 +284,17 @@ HISTORIANS_EXAMPLES = read_examples(
     "wrong_place_example.yaml",
     "nothing_example.yaml",
 )
-# The librarian's; without the worked-example one, models type real <repl> tags in a cell,
-# and without the panel-change one they ask the historian, which can't read the Library.
+# The librarian's: a whole, real use of the library tool for each kind of request, the
+# first two named as root's hand-offs to it, whose place they take there. Without the
+# one that writes a worked example, models type real <repl> tags in a cell, and without
+# the one that reads a panel change, they ask the historian, which can't read the Library.
 LIBRARIANS_EXAMPLES = read_examples(
     "read_library_example.yaml",
     "worked_example_example.yaml",
+    "team_example.yaml",
+    "tool_example.yaml",
+    "var_example.yaml",
+    "panel_only_example.yaml",
     "undo_example.yaml",
     "panel_change_example.yaml",
 )
@@ -330,6 +302,9 @@ LIBRARIANS_EXAMPLES = read_examples(
 # but in historian its own take their place.
 HAND_OFF_TURNS = 2
 # Root's hand-offs to the librarian, each named as one of its own, which replaces it there.
+# Root kept these two when one per kind of request (with five of the historian's) made its
+# own runs costlier: a CSV's statistics cost 1.5 to 3.5 times as much, 3 runs of 4 past
+# the eval's run cap.
 LIBRARIAN_HAND_OFFS = read_examples(
     "read_library_hand_off.yaml", "change_library_hand_off.yaml"
 )
@@ -606,18 +581,18 @@ none).
 gives, keeping the others; a field set to None is taken out. A field given replaces \
 the namespace's own whole, lists and vars too: to grant one more tool, give its own \
 tools and the new one. Change part of a text as a value, never as YAML text: own = \
-yaml.safe_load(library.show(name)["yaml"]); change_namespace(name, {"system_suffix": \
-own["system_suffix"].replace(old, new)}). With replace=True, yaml is its whole own \
-YAML. It returns changed, each field it changed with what it was and what it is now \
-({field: {was, now}}), and kept.
+yaml.safe_load(library.show(name)["yaml"]) or {}; change_namespace(name, \
+{"system_suffix": own.get("system_suffix", "").replace(old, new)}). With replace=True, \
+yaml is its whole own YAML. It returns changed, each field it changed with what it was \
+and what it is now ({field: {was, now}}), and kept.
   library.write_decomposition(namespace, name, turns): adds the worked example `name` \
 to `namespace`, or replaces the one of that name. turns, in order: {"user": the task}; \
 then each step, {"think": its reasoning, "code": its Python}, each but the last \
 followed by {"observation": what that code prints}; the last step's code calls \
 FinalAnswer(…). Type no tags: the tool adds <think>, <repl> and <observation>, and \
-refuses a text holding one. Give each code as a raw string over several lines \
-(r\"\"\"…\"\"\"), so its escapes stay Python. Writing one never runs it. To change \
-one, write it again from its turns; write_decomposition(namespace, yaml) takes a whole \
+refuses a text holding one. Give each code as a raw string (r\"\"\"…\"\"\"), so its \
+escapes stay Python. Writing one never runs it. To change one, write it again from \
+its turns; write_decomposition(namespace, yaml) takes a whole \
 one as show(name) gives it. The result's problems and code_problems say what to fix (a \
 line break typed as a backslash and n among them); until then the panel marks it ✗. \
 Texts this tool gives write <repl> as ⟦repl⟧, and it reads ⟦repl⟧ back as the tag.
@@ -631,9 +606,9 @@ argument and calls llm(prompt) for text; never name a model or call client. The 
 is built in an empty folder to check it, but not called: try it yourself first, on \
 the user's real inputs (their files in this chat's folder, and the forms they type), \
 then write it: scope = {}; exec(source, scope); tool = scope[factory](None, settings \
-or {}).value; print(tool(…)). Once a namespace grants a custom tool, it runs at the start \
-of every chat's run, so a grant first builds it and is refused if it doesn't build. \
-Writing or granting a tool works only in a chat on the local REPL.
+or {}).value; print(tool(…)). Once a namespace grants a custom tool, it runs at the \
+start of every chat's run, so a grant first builds it and is refused if it doesn't \
+build. Writing or granting a tool works only in a chat on the local REPL.
 Only the user deletes anything (in the Library panel: a namespace under Namespaces, \
 which refuses one another's spawn lists, a decomposition under Decompositions, an \
 ungranted tool under Tools) or changes root, a namespace's repl or reasoner, which \
