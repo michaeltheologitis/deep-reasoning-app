@@ -69,12 +69,8 @@ const UNREACHED = "Couldn't reach the provider";
 const TOO_SLOW = "The provider didn't answer in time";
 // others, such as 400 for a context too long, are best said in the provider's own words
 const STATUS_WORDS = { 401: NO_KEY, 403: NO_ACCESS, 429: RATE_LIMITED };
-// ︎ keeps ✳ a text glyph where the system would draw it as an emoji
-const SPIN = ["·", "✢", "✳︎", "✶", "✻", "✽", "✻", "✶", "✳︎", "✢"];
 // a cell's status as words for a screen reader, beside its glyph's colour
 const SPOKEN_STATUS = new Set(["failed", "stopped", CUT_OFF, "running"]);
-const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
-const STILL_FRAME = 2;
 const STATUS = {
   done: ["done", ""],
   running: ["running", ""],
@@ -91,13 +87,10 @@ const views = new WeakMap();
 const keys = new WeakMap();
 const counter = new Intl.NumberFormat();
 let nextId = 1;
-let frame = 0;
 // made on first use, from the vendored marked a page loads before its modules
 let markdown = null;
 // Whether a Library change shows that it applies from the next message: the chat says, for its newest turn's; a page's never do.
 let appliesNext = () => false;
-// made on the first tick
-let reducedMotion = null;
 
 function element(tag, props = {}, ...kids) {
   const el = document.createElement(tag);
@@ -165,7 +158,8 @@ function formatSeconds(seconds) {
   return `${Math.floor(whole / SECONDS_PER_MINUTE)}m ${whole % SECONDS_PER_MINUTE}s`;
 }
 
-const spinner = () => element("span", { class: "spin", "aria-hidden": "true" }, SPIN[frame]);
+// drawn and turned by CSS
+const spinner = () => element("span", { class: "spin", "aria-hidden": "true" });
 const clock = (start) => element("span", { "data-since": start }, formatSeconds(since(start)));
 const caret = (open) => element("span", { class: "caret", "aria-hidden": "true" }, open ? "▾" : "▸");
 const decor = (text, props = {}) => element("span", { "aria-hidden": "true", ...props }, text);
@@ -224,7 +218,7 @@ function stepLabel(step, chars = Infinity) {
 
 function headline(step) {
   const { tool, text } = describe(step);
-  return element("span", { class: "head" }, tool ? [element("b", {}, tool), `(${text})`] : text);
+  return element("span", { class: "head" }, tool ? [element("b", {}, tool), element("code", {}, `(${text})`)] : text);
 }
 
 function finalValue(output) {
@@ -236,7 +230,6 @@ function out(text, { tone = "", full = false, more = null } = {}) {
   return element(
     "div",
     { class: `out ${tone} ${full ? "full" : ""}` },
-    decor("⎿"),
     element("span", { class: "text" }, text, more && element("span", { class: "more" }, more)),
   );
 }
@@ -298,11 +291,7 @@ const glyph = (cell) => element("span", { class: `glyph ${asText(cell.status).re
 
 function renderThink(step) {
   const open = opened.has(step);
-  return toggler(step, { class: `think ${open ? "open" : ""}` }, [
-    element("span"),
-    decor("✻"),
-    element("span", { class: "body" }, step.text),
-  ]);
+  return toggler(step, { class: `think ${open ? "open" : ""}` }, element("span", { class: "body" }, step.text));
 }
 
 function renderCell(cell, root) {
@@ -395,8 +384,6 @@ function renderChange(change, node = change, by = null) {
     "div",
     { class: "cell change" },
     toggler(node, { class: "line" }, [
-      element("span"),
-      decor("◆", { class: "glyph" }),
       element("span", { class: "head" }, element("b", {}, "Library"), " ", changeText(change), element("span", { class: "note" }, [by, appliesNext(change) && FROM_NEXT].filter(Boolean).map((part) => ` · ${part}`))),
     ]),
     opened.has(node) && [change.before != null && yaml("before", change.before), yaml("after", change.after)],
@@ -410,7 +397,7 @@ function pageLink(step, props, ...kids) {
 
 function renderPage(step) {
   const head = element("span", { class: "head" }, element("b", {}, "page"), " ", asText(step.title), decor(" ↗"));
-  return element("div", { class: "cell page-step" }, pageLink(step, { class: "line" }, element("span"), decor("◆", { class: "glyph" }), head));
+  return element("div", { class: "cell page-step" }, pageLink(step, { class: "line" }, head));
 }
 
 // A worked example the agent wasn't shown, as it couldn't be rendered, and why: each field from the run's record shows as text.
@@ -420,7 +407,7 @@ function renderLeftOut(step) {
   const where = step.from ?? step.namespace;
   const head = element("span", { class: "head" }, element("b", {}, LEFT_OUT), ` worked example "${asText(step.name)}"${where == null ? "" : ` from ${asText(where)}`}`);
   const why = ["couldn't be rendered: ", element("code", {}, clip(asText(step.why), WHY_CHARS))];
-  return element("div", { class: "cell left-out" }, element("div", { class: "line" }, element("span"), decor("◆", { class: "glyph" }), head), out(why, { tone: "warn", full: true }));
+  return element("div", { class: "cell left-out" }, element("div", { class: "line" }, head), out(why, { tone: "warn", full: true }));
 }
 
 function stepView(step, root) {
@@ -561,11 +548,8 @@ const whenChangesApply = (test) => {
   appliesNext = test;
 };
 
-// Moves each spinner on a frame, unless motion is reduced, and each running clock to now.
+// Moves each running clock to now.
 function tick() {
-  reducedMotion ??= matchMedia(REDUCED_MOTION);
-  frame = reducedMotion.matches ? STILL_FRAME : (frame + 1) % SPIN.length;
-  for (const el of document.querySelectorAll(".spin")) el.textContent = SPIN[frame];
   for (const el of document.querySelectorAll("[data-since]")) el.textContent = formatSeconds(since(Number(el.dataset.since)));
 }
 

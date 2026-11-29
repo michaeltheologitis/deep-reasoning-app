@@ -40,7 +40,7 @@ You can switch any chat's model. Every answer shows what it cost and how long it
 
 - Each message you send starts a **run**. An agent writes some Python, reads what it prints, and repeats until it can
   answer.
-- An agent can hand parts of the work to **sub-agents**. Click the `✻ Reasoned for…` line under an answer to open the
+- An agent can hand parts of the work to **sub-agents**. Click the `Reasoned for…` line under an answer to open the
   tree: every agent, its thinking, its code and what it printed.
 - The Python runs **on your computer, unsandboxed**, in the chat's working folder. Pick that folder with the folder
   button under the message box; otherwise the chat gets a scratch folder of its own. Agents can read and write files
@@ -74,7 +74,7 @@ message box, or say "hand this to the stats helper".
 
 ## A quick tour
 
-1. Ask "What is the sum of the primes below 1000?", then click the `✻ Reasoned for…` line to see how it got there.
+1. Ask "What is the sum of the primes below 1000?", then click the `Reasoned for…` line to see how it got there.
 2. Ask "How did you get that?". Root hands the question to the historian.
 3. Start a new chat, pick **librarian**, and ask "Make a helper called stats for statistics questions: compute with
    scipy and report the mean and standard deviation."

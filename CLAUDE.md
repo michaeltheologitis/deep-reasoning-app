@@ -1,6 +1,6 @@
 # deep-reasoning
 
-A minimal chat for `deep_reasoner`, in one browser tab: chats on the left, the conversation on the right, and each run's sub-agents as a tree that clicks open and shut, in the look of Claude Code.
+A minimal chat for `deep_reasoner`, in one browser tab: chats on the left, the conversation on the right, and each run's sub-agents as a tree that clicks open and shut, in a plain look: the system font, black on white, blue only for links, the model's name and focus rings, monospace only for code, no marks before lines but carets and state dots.
 
 Read `../coding-skills/GUIDE.md` and follow it; in the main session a hook has already printed it.
 This project's Notion page (todos, changelog, notes): https://app.notion.com/p/40362fb222378153b3a4edba29ea4329. The brief under its Notes is the whole context for the current work.

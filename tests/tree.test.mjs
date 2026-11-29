@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import test from "node:test";
-import { CLAMPS, COST_NA, SANITIZE, UNFINISHED, WAITING, clamped, costView, element, failureView, formatCost, formatTotal, known, markdownHtml, opened, plainFailure, renderAgent, renderAnswer, renderStep, stepLabel } from "../src/deep_reasoning/web/tree.js";
+import { CLAMPS, COST_NA, SANITIZE, UNFINISHED, WAITING, clamped, costView, element, failureView, formatCost, formatTotal, known, markdownHtml, opened, plainFailure, renderAgent, renderAnswer, renderStep, spinner, stepLabel } from "../src/deep_reasoning/web/tree.js";
 
 globalThis.marked = createRequire(import.meta.url)("../src/deep_reasoning/web/vendor/marked.min.js");
 
@@ -113,7 +113,7 @@ for (const [name, output, shown] of ERRORS) {
   test(`a failed cell that printed ${name} shows "${shown}" closed`, () => {
     const el = renderStep({ kind: "cell", code: "seats = count()", output, status: "failed", agents: [] }, false);
     assert.deepEqual(parts(el), ["line", "out"]);
-    assert.equal(el.children[1].textContent, `⎿${shown}`);
+    assert.equal(el.children[1].textContent, `${shown}`);
   });
 }
 
@@ -135,7 +135,7 @@ test("an opened failed cell shows its traceback without the engine's frame that 
     assert.doesNotMatch(shown, /exec\(code|deep_reasoner/);
     assert.match(shown, /File "<string>", line \d+, in <module>\n/);
     const lines = output.split("\n");
-    assert.equal(shown, `⎿${lines.toSpliced(lines.findIndex((line) => line.includes("backends.py")), 3).join("\n")}`);
+    assert.equal(shown, `${lines.toSpliced(lines.findIndex((line) => line.includes("backends.py")), 3).join("\n")}`);
   }
 });
 
@@ -266,19 +266,19 @@ test("any other run's failure over lines is shown as it is, read as no words of 
 test("a sub-agent that failed on a provider's error leads with plain words, a short reason after", () => {
   const raw = "NotFoundError: Error code: 404 - {'error': {'message': 'The model `fake-small` does not exist'}}";
   const [, under] = renderAgent(drive({ status: "failed", result: raw })).children;
-  assert.equal(under.textContent, `⎿The provider has no model fake-small (404) · ${raw}`);
+  assert.equal(under.textContent, `The provider has no model fake-small (404) · ${raw}`);
 });
 
 test("a sub-agent's failure over lines shows its first under its row", () => {
   const [, under] = renderAgent(drive({ status: "failed", result: "KeyError: 'rows'\nValueError: no rows" })).children;
-  assert.equal(under.textContent, "⎿KeyError: 'rows'");
+  assert.equal(under.textContent, "KeyError: 'rows'");
 });
 
 test("a sub-agent the worker says a provider ended leads with its words, the provider's own after", () => {
   const lead = "The model provider failed (502) after 196 s of waiting.";
   const raw = "InternalServerError: upstream request failed";
   const [, under] = renderAgent(drive({ status: "failed", result: `${lead}\n${raw}` })).children;
-  assert.equal(under.textContent, `⎿${lead} · ${raw}`);
+  assert.equal(under.textContent, `${lead} · ${raw}`);
 });
 
 // Answers seen mangled when every answer went through Markdown, and others that hold no Markdown.
@@ -447,11 +447,19 @@ test("a cell that raised or was stopped before its FinalAnswer gave one reads as
   assert.equal(stepLabel({ ...cell, output: "FinalAnswer: 'x'", status: "done" }), "Final answer");
 });
 
+test("a thought, a Library change and a page read as plain lines, no mark before their words, and a spinner is drawn by CSS", () => {
+  const line = (step) => renderStep(step, false).children[0].textContent;
+  assert.equal(renderStep({ kind: "think", text: "Count the rooms." }, false).textContent, "Count the rooms.");
+  assert.equal(line({ kind: "change", what: "namespace", namespace: "stats", before: null, after: "{}" }), "Library added namespace stats");
+  assert.equal(line({ kind: "page", page: "p1", title: "Seats" }), "page Seats ↗");
+  assert.equal(spinner().textContent, "");
+});
+
 test("a worked example left out as recorded before it said where it is stored names the agent's namespace, or none", () => {
   const head = (step) => renderStep({ kind: "left_out", name: "tally", why: "ZeroDivisionError", ...step }, false).children[0].textContent;
-  assert.equal(head({ namespace: "stats" }), '◆Left out worked example "tally" from stats');
-  assert.equal(head({ namespace: "stats", from: null }), '◆Left out worked example "tally" from stats');
-  assert.equal(head({}), '◆Left out worked example "tally"');
+  assert.equal(head({ namespace: "stats" }), 'Left out worked example "tally" from stats');
+  assert.equal(head({ namespace: "stats", from: null }), 'Left out worked example "tally" from stats');
+  assert.equal(head({}), 'Left out worked example "tally"');
 });
 
 test("a worked example left out says which, where it is stored and why, each field as text and why quoted as code", () => {
@@ -459,8 +467,8 @@ test("a worked example left out says which, where it is stored and why, each fie
   const step = { kind: "left_out", name: "<b>tally</b>", namespace: "stats", from: { odd: 1 }, why };
   const el = renderStep(step, false);
   assert.deepEqual(parts(el), ["line", "out"]);
-  assert.equal(el.children[0].textContent, '◆Left out worked example "<b>tally</b>" from {"odd":1}');
-  assert.equal(el.children[1].textContent, `⎿couldn't be rendered: ${why}`);
+  assert.equal(el.children[0].textContent, 'Left out worked example "<b>tally</b>" from {"odd":1}');
+  assert.equal(el.children[1].textContent, `couldn't be rendered: ${why}`);
   const [quoted] = findAll(el, (kid) => kid.tag === "code");
   assert.equal(quoted.textContent, why);
   assert.equal(stepLabel(step), 'Left out worked example "<b>tally</b>"');
