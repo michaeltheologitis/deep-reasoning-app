@@ -1,3 +1,4 @@
+import json
 from contextlib import closing
 from pathlib import Path
 
@@ -6,7 +7,7 @@ from fake_model import SERVER_KEY, SERVER_NAME
 
 from deep_reasoning import library as library_module
 from deep_reasoning.importing import import_config
-from deep_reasoning.library import open_library
+from deep_reasoning.library import open_library, writing
 from deep_reasoning.settings import VENDORS, add_server, remember_pick
 
 # Copies of deep_reasoner 0.3.0's docs/configs, in their layout, so _compose paths still resolve.
@@ -25,6 +26,29 @@ REMINDER_BREAK = (
     ' (f"Dear {contact},\\\\n\\\\n"), which shows as those two characters, not a line'
     " break: the code should have \\n there, with one backslash."
 )
+
+# Rows a new Library held at two versions, written by scripts/seed_versions.py --rows.
+OLD_LIBRARIES = json.loads(
+    (Path(__file__).parent / "old_libraries.json").read_text(encoding="utf-8")
+)
+# Root with three hand-offs to the historian, and a librarian with no instructions,
+# spawn or worked examples of its own, as Michael's Library still has.
+EARLY = "a846e61"
+# The last version seeding the librarian's "what a change did", since renamed.
+LATER = "7d56c56"
+
+
+def made_by(path, version):
+    """A Library at *path* holding the namespaces and worked examples *version* seeded."""
+    namespaces, decompositions = OLD_LIBRARIES[version]
+    with closing(open_library(path)) as connection, writing(connection):
+        connection.execute("DELETE FROM namespaces")
+        connection.execute("DELETE FROM decompositions")
+        connection.executemany("INSERT INTO namespaces VALUES (?, ?)", namespaces)
+        connection.executemany(
+            "INSERT INTO decompositions VALUES (?, ?, ?)", decompositions
+        )
+    return path
 
 
 @pytest.fixture(autouse=True)
