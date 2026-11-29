@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 import structlog
 import yaml
-from conftest import REMINDER_BREAK, TABLE_BREAK, TYPED_BREAKS
+from conftest import EARLY, REMINDER_BREAK, TABLE_BREAK, TYPED_BREAKS, made_by
 from deep_reasoner.core import capture_debug_logs
 from deep_reasoner.stopping import DriveTable, StopRequested
 from fake_model import RESEARCH_CHANGED, SPLIT_COUNT, WORD_COUNT, WORD_COUNT_DOC
@@ -65,6 +65,7 @@ from deep_reasoning.app_tools import (
     open_existing,
     secret_refusal,
 )
+from deep_reasoning.built_ins import built_ins_plan, plan_shown, update_built_ins
 from deep_reasoning.importing import import_config
 from deep_reasoning.library import (
     CHANGED_MEANWHILE,
@@ -3093,6 +3094,13 @@ def test_changes_list_every_change_whoever_made_it_newest_first(fresh, tmp_path)
         "after": None,
         "changed": {"spawn": {"before": [], "after": None}},
     }
+
+
+def test_changes_name_the_panels_update_built_ins(library):
+    with closing(open_library(made_by(library, EARLY))) as connection:
+        update_built_ins(connection, plan_shown(built_ins_plan(connection)))
+    lines = library_tool(library).changes()
+    assert {line["by"] for line in lines} == {"the Library panel's Update built-ins"}
 
 
 @pytest.mark.parametrize(
