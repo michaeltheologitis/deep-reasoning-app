@@ -3,9 +3,9 @@ messages:
   - {role: user, content: "Make me a team for my trips: one member plans the route, another works out the costs, and a coordinator I talk to."}
   - role: assistant
     content: |
-      <think>One write per cell. The members first, as siblings of the coordinator, never under it: one under another inherits its instructions and examples. Each gets its job in the user's words, and no spawn list.</think>
+      <think>One write per cell. The members first, as siblings of the coordinator, never under it: one under another inherits its instructions and examples. Each gets its job in the user's words, and a spawn list of the historian alone, so it never hands its task to copies of itself.</think>
       <repl>
-      print(library.add_namespace("route", {"system_suffix": "Plan the trip's route: its stops, the days at each and how to travel between them."}))
+      print(library.add_namespace("route", {"system_suffix": "Plan the trip's route: its stops, the days at each and how to travel between them.", "spawn": ["historian"]}))
       </repl>
   - role: user
     content: |
@@ -16,7 +16,7 @@ messages:
     content: |
       <think>Then the other member.</think>
       <repl>
-      print(library.add_namespace("costs", {"system_suffix": "Work out the trip's costs, item by item, and their total."}))
+      print(library.add_namespace("costs", {"system_suffix": "Work out the trip's costs, item by item, and their total.", "spawn": ["historian"]}))
       </repl>
   - role: user
     content: |

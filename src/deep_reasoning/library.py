@@ -213,7 +213,8 @@ from the Library first; change what was asked and what depends on it (a team's \
 hand-offs, a tool's description), nothing else, keeping every line of the user's texts \
 that they didn't ask to change, and adding no rule of your own. Give a helper you set \
 up a worked example of its job, its step run on the user's real files as yours are; in \
-a team, only the coordinator, one handing the parts on. One write per cell. For a goal \
+a team, only the coordinator, one handing the parts on, and members a spawn list of the \
+historian alone. One write per cell. For a goal \
 no change can promise (better, quicker, more reliable), say what causes it and offer \
 two or three options, changing nothing yet. A wish about how you work holds in this \
 chat only. Answer in the user's words (helper, instructions, example), saying what \
