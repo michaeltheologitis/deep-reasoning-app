@@ -3533,6 +3533,19 @@ def test_the_chat_and_a_pages_tab_load_nothing_but_from_the_app(client):
         assert "img-src 'self' data:" in policy
 
 
+def test_the_ui_files_are_asked_for_again_on_each_load_so_an_update_shows(client):
+    page = a_page(client.app.state.runs.library, client.post("/api/chats").json()["id"])
+    for path in ["/", "/style.css", "/app.js", "/page.html", f"/pages/{page}"]:
+        served = client.get(path)
+        assert served.headers["cache-control"] == "no-cache"
+        assert "default-src 'self'" in served.headers["content-security-policy"]
+    for path in ["/", "/style.css", "/app.js"]:
+        tag = client.get(path).headers["etag"]
+        unchanged = client.get(path, headers={"If-None-Match": tag})
+        assert unchanged.status_code == 304
+        assert unchanged.headers["cache-control"] == "no-cache"
+
+
 def test_a_page_is_read_from_the_api_and_its_tab_is_the_page_drawing_it(client):
     library = client.app.state.runs.library
     page = a_page(library, client.post("/api/chats").json()["id"])

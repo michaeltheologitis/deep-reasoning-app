@@ -122,7 +122,12 @@ CONTENT_SECURITY_POLICY = (
     "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
     "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 )
-POLICY = {"Content-Security-Policy": CONTENT_SECURITY_POLICY}
+# The browser asks for each UI file again on every load, answered 304 by its ETag when
+# unchanged, so the page shows an update without a hard refresh.
+UI_HEADERS = {
+    "Content-Security-Policy": CONTENT_SECURITY_POLICY,
+    "Cache-Control": "no-cache",
+}
 
 log = structlog.get_logger()
 
@@ -147,11 +152,11 @@ class ChatChange(BaseModel):
 
 
 class Web(StaticFiles):
-    """The UI's files, each sent with the policy."""
+    """The UI's files, each sent with the policy and to be asked for again."""
 
     async def get_response(self, path, scope):
         response = await super().get_response(path, scope)
-        response.headers.update(POLICY)
+        response.headers.update(UI_HEADERS)
         return response
 
 
@@ -660,7 +665,7 @@ def create_app(library, home):
         with closing(open_library(library)) as connection:
             found = page_exists(connection, page)
         status = HTTPStatus.OK if found else HTTPStatus.NOT_FOUND
-        return FileResponse(WEB / "page.html", status_code=status, headers=POLICY)
+        return FileResponse(WEB / "page.html", status_code=status, headers=UI_HEADERS)
 
     # A mount at / answers every path, so API routes must be added above it.
     app.mount("/", Web(directory=WEB, html=True))
