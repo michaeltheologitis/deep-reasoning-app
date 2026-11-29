@@ -3311,8 +3311,10 @@ def test_a_logged_tool_without_a_factory_is_built_by_its_name(library):
     assert change["after"] == {"source": "x = 1\n", "factory": "y", "settings": None}
 
 
-def test_the_seeded_worked_example_written_back_stays_as_it_was(fresh):
-    [text] = [each for each in LIBRARIANS_EXAMPLES if "turns = [" in each]
+@pytest.mark.parametrize(
+    "text", LIBRARIANS_EXAMPLES, ids=lambda text: parsed(text).name
+)
+def test_the_librarians_seeded_examples_written_back_stay_as_they_were(fresh, text):
     tool = library_tool(fresh)
     done = tool.write_decomposition(LIBRARIAN, text)
     assert (done["done"], done["problems"]) == (NOTHING_CHANGED, [])

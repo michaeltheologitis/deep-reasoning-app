@@ -1,0 +1,37 @@
+name: keep a number the user will change in a var
+messages:
+  - {role: user, content: "My quiz helper should ask 10 questions per quiz. I'll want to change how many now and then."}
+  - role: assistant
+    content: |
+      <think>A number the user will change is a var, which they edit in the panel, and the instructions name it rather than repeat it. Read the helper's own fields first, to keep them.</think>
+      <repl>
+      import yaml
+      own = yaml.safe_load(library.show("quiz")["yaml"])
+      print(own)
+      </repl>
+  - role: user
+    content: |
+      <observation>
+      {'system_suffix': 'Quiz me on the chapter I name, one question at a time.'}
+      </observation>
+  - role: assistant
+    content: |
+      <think>Add the var, and a line naming it after the user's own sentence, kept as it is.</think>
+      <repl>
+      print(library.change_namespace("quiz", {"vars": {"questions_per_quiz": 10}, "system_suffix": f"{own['system_suffix'].rstrip()}\nAsk questions_per_quiz questions per quiz."}))
+      </repl>
+  - role: user
+    content: |
+      <observation>
+      {'done': 'changed', 'what': 'namespace', 'namespace': 'quiz', 'name': 'quiz', 'changed': {'system_suffix': {'was': 'Quiz me on the chapter I name, one question at a time.', 'now': 'Quiz me on the chapter I name, one question at a time.\nAsk questions_per_quiz questions per quiz.'}, 'vars': {'was': None, 'now': {'questions_per_quiz': 10}}}, 'kept': []}
+      </observation>
+  - role: assistant
+    content: |
+      <think>Both fields changed as meant.</think>
+      <repl>
+      FinalAnswer(
+          "Your quiz helper now asks 10 questions per quiz. The number is a setting of its own: "
+          "to change it, open the Library panel (top right), Namespaces, quiz, Edit YAML, and "
+          "change questions_per_quiz under vars. That applies from your next message."
+      )
+      </repl>

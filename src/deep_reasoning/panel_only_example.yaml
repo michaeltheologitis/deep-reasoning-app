@@ -1,0 +1,26 @@
+name: say how to delete a helper or change every chat
+messages:
+  - {role: user, content: "Delete my poetry helper. And from now on every chat should use metric units."}
+  - role: assistant
+    content: |
+      <think>Only the user deletes a helper, or changes root, which every chat builds on, in the Library panel: the tool can't. See whether another helper hands work to poetry, as that would go with it.</think>
+      <repl>
+      print({each["name"]: each["sets"].get("spawn") for each in library.show()})
+      </repl>
+  - role: user
+    content: |
+      <observation>
+      {'root': None, 'historian': [], 'librarian': ['historian'], 'poetry': None}
+      </observation>
+  - role: assistant
+    content: |
+      <think>No other helper hands work to poetry. Say how to delete it and to add the rule to root, and offer to add the rule to their own helpers instead.</think>
+      <repl>
+      FinalAnswer(
+          "I can't delete helpers or change what every chat does: you do both in the Library "
+          "panel (top right). To delete poetry: Namespaces, poetry, Delete; no other helper hands "
+          'it work. For metric units in every chat: Namespaces, root, Edit YAML, then add "Use '
+          'metric units." as a line of its system_suffix, indented like the lines above. Or I '
+          "can add it to your own helpers' instructions, if you'd rather."
+      )
+      </repl>

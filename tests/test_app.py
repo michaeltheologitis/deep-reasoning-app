@@ -2379,8 +2379,6 @@ MADE_AT = re.compile(r"(?<='when': 'today) \d\d:\d\d(?=')")
 # The chat's messages before each of the librarian's examples is asked, each with the
 # fake's cells: what its observations print comes from them.
 LIBRARIANS_EARLIER = {
-    "read the Library": {},
-    "add a namespace with a worked example": {},
     "undo a change": {
         "Add a namespace for astronomy.": [
             library_cell(
@@ -2408,38 +2406,98 @@ LIBRARIANS_EARLIER = {
         ],
     },
 }
-# What the user then edits in the panel, before the example's question: namespace, YAML.
-LIBRARIANS_PANEL_EDITS = {
-    "what changed": (
-        "astronomy",
-        "system_suffix: Answer in one sentence. Give distances in light-years.\n",
-    ),
+# What the user then writes in the panel, before the example's question: (how, namespace,
+# YAML).
+LIBRARIANS_PANEL_WRITES = {
+    "what changed": [
+        (
+            "edit",
+            "astronomy",
+            "system_suffix: Answer in one sentence. Give distances in light-years.\n",
+        )
+    ],
+    "say how to delete a helper or change every chat": [
+        ("add", "poetry", "system_suffix: Answer in verse.\n")
+    ],
+    "write, try and grant a tool": [
+        (
+            "add",
+            "billing",
+            "system_suffix: Answer questions about the user's invoices.\n",
+        )
+    ],
+    "keep a number the user will change in a var": [
+        (
+            "add",
+            "quiz",
+            "system_suffix: Quiz me on the chapter I name, one question at a time.\n",
+        )
+    ],
+}
+# The files in the chat's folder that its cells read.
+EXPENSES = """\
+date,category,amount
+2026-05-02,food,42.10
+2026-05-03,travel,18.00
+2026-05-09,food,37.25
+2026-05-14,rent,950.00
+2026-05-21,food,51.60
+2026-06-01,food,40.00
+"""
+INVOICE = "Invoice 0412\nPaper, 3 x 4.50\nToner, 1 x 62.00\nDelivery, 1 x 7.50\n"
+LIBRARIANS_FILES = {
+    "add a namespace with a worked example": {"expenses_2026.csv": EXPENSES},
+    "write, try and grant a tool": {"invoice_0412.txt": INVOICE},
 }
 
 
-async def ask_as_the_librarians_example(library_on, connect, text):
-    """The librarian's example *text* run through the app on the fake, after the chat's
-    earlier messages: the question's events, and the namespaces after it."""
+async def panel_write(api, how, name, text):
+    """Add or edit namespace *name* in the panel, as its YAML *text*."""
+    if how == "add":
+        response = await api.post("/api/namespaces", json={"name": name, "yaml": text})
+    else:
+        [was] = [
+            each["yaml"]
+            for each in (await api.get("/api/library")).json()["namespaces"]
+            if each["name"] == name
+        ]
+        response = await api.put(
+            f"/api/namespaces/{name}", json={"yaml": text, "was": was}
+        )
+    assert response.is_success, response.text
+
+
+def users_folder(tmp_path, name):
+    """The user's folder for the librarian's example *name*, holding the files it reads."""
+    folder = tmp_path / "users-folder"
+    folder.mkdir(exist_ok=True)
+    for file, text in LIBRARIANS_FILES.get(name, {}).items():
+        (folder / file).write_text(text, encoding="utf-8")
+    return folder
+
+
+async def in_folder(api, chat, folder):
+    response = await api.patch(f"/api/chats/{chat}", json={"folder": str(folder)})
+    assert response.status_code == 200, response.text
+    return chat
+
+
+async def ask_as_the_librarians_example(library_on, connect, tmp_path, text):
+    """The librarian's example *text* run through the app on the fake, in the user's
+    folder, after the chat's earlier messages and the panel's writes: the question's
+    events, and the namespaces after it."""
     example = parsed(text)
     question, *rest = example.messages
-    earlier = LIBRARIANS_EARLIER[example.name]
+    earlier = LIBRARIANS_EARLIER.get(example.name, {})
     replies = [turn.content for turn in rest if turn.role == "assistant"]
+    folder = users_folder(tmp_path, example.name)
     with FakeOpenAI(scripted(earlier | {question.content: replies})) as fake:
         async with connect(library_on(fake)) as api:
-            chat = await librarian_chat(api)
+            chat = await in_folder(api, await librarian_chat(api), folder)
             for prompt in earlier:
                 await run_events(api, await send(api, chat, prompt))
-            if example.name in LIBRARIANS_PANEL_EDITS:
-                name, text = LIBRARIANS_PANEL_EDITS[example.name]
-                [was] = [
-                    each["yaml"]
-                    for each in (await api.get("/api/library")).json()["namespaces"]
-                    if each["name"] == name
-                ]
-                edited = await api.put(
-                    f"/api/namespaces/{name}", json={"yaml": text, "was": was}
-                )
-                assert edited.status_code == 200, edited.text
+            for write in LIBRARIANS_PANEL_WRITES.get(example.name, []):
+                await panel_write(api, *write)
             events = await run_events(api, await send(api, chat, question.content))
             namespaces = (await api.get("/api/library")).json()["namespaces"]
     return events, {each["name"]: each for each in namespaces}
@@ -2450,9 +2508,9 @@ async def ask_as_the_librarians_example(library_on, connect, text):
     "text", LIBRARIANS_EXAMPLES, ids=lambda text: parsed(text).name
 )
 async def test_the_librarians_examples_show_what_the_library_tool_really_prints(
-    library_on, connect, text
+    library_on, connect, tmp_path, text
 ):
-    events, _ = await ask_as_the_librarians_example(library_on, connect, text)
+    events, _ = await ask_as_the_librarians_example(library_on, connect, tmp_path, text)
     shown = [turn.content for turn in parsed(text).messages[1:] if turn.role == "user"]
     printed = [
         f"<observation>\n{cell['output']}\n</observation>\n"
@@ -2467,7 +2525,7 @@ async def test_the_librarians_examples_show_what_the_library_tool_really_prints(
 
 @pytest.mark.anyio
 async def test_the_worked_example_the_librarians_example_writes_runs_as_written(
-    library_on, connect
+    library_on, connect, tmp_path
 ):
     [text] = [
         each
@@ -2476,34 +2534,38 @@ async def test_the_worked_example_the_librarians_example_writes_runs_as_written(
     ]
     asking, *rest = parsed(text).messages
     plan = {asking.content: [turn.content for turn in rest if turn.role == "assistant"]}
+    folder = users_folder(tmp_path, parsed(text).name)
     with FakeOpenAI(scripted(plan)) as fake:
         async with connect(library_on(fake)) as api:
-            await run_events(
-                api, await send(api, await librarian_chat(api), asking.content)
-            )
+            chat = await in_folder(api, await librarian_chat(api), folder)
+            await run_events(api, await send(api, chat, asking.content))
             namespaces = (await api.get("/api/library")).json()["namespaces"]
-            [written] = next(each for each in namespaces if each["name"] == "recipes")[
+            [written] = next(each for each in namespaces if each["name"] == "spending")[
                 "decompositions"
             ]
             question, *answering = parsed(written["yaml"]).messages
-            # An agent in recipes that does just as the example it was shown does.
+            # An agent in spending that does just as the example it was shown does.
             plan[question.content] = [
                 turn.content for turn in answering if turn.role == "assistant"
             ]
-            chat = await chat_in(api, "recipes")
+            chat = await in_folder(api, await chat_in(api, "spending"), folder)
             events = await run_events(api, await send(api, chat, question.content))
     assert written["problems"] == []
-    assert events[-1]["answer"].startswith("You can make leek and potato soup")
+    printed = parsed(written["yaml"]).messages[2].content
+    assert kinds(events, "cell.end")[0]["output"] in printed
+    assert events[-1]["answer"] == "You spent 130.95 on food in May, in 3 purchases."
 
 
 @pytest.mark.anyio
 async def test_the_librarians_undo_example_writes_the_before_back_as_it_was(
-    library_on, connect
+    library_on, connect, tmp_path
 ):
     [text] = [
         each for each in LIBRARIANS_EXAMPLES if parsed(each).name == "undo a change"
     ]
-    events, namespaces = await ask_as_the_librarians_example(library_on, connect, text)
+    events, namespaces = await ask_as_the_librarians_example(
+        library_on, connect, tmp_path, text
+    )
     [undone] = changes(events)
     assert yaml.safe_load(namespaces["astronomy"]["yaml"]) == {
         "system_suffix": "Answer in one sentence.",
