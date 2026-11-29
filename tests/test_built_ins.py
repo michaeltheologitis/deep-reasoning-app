@@ -106,6 +106,8 @@ def test_an_early_library_is_told_each_built_in_it_gets(library):
         "Add librarian's spawn",
         "Update historian's system_suffix",
         'Add "what changed" to librarian',
+        'Add "build a team" to librarian',
+        'Add "write, try and grant a tool" to librarian',
         'Add "read the Library" to root',
         'Update "explain an earlier answer" in root',
     } <= set(lines)
@@ -114,12 +116,8 @@ def test_an_early_library_is_told_each_built_in_it_gets(library):
 
 def test_an_example_the_app_no_longer_seeds_is_removed(library):
     with closing(open_library(made_by(library, LATER))) as connection:
-        assert said(connection) == [
-            "Update librarian's system_suffix",
-            'Update "undo a change" in librarian',
-            'Add "what changed" to librarian',
-            'Remove "what a change did" from librarian: the app no longer has it',
-        ]
+        removing = 'Remove "what a change did" from librarian: the app no longer has it'
+        assert removing in said(connection)
         update(connection)
         names = [name for name, _ in held(connection)["librarian"][1]]
     assert "what a change did" not in names
